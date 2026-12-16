@@ -38,6 +38,7 @@ contract Sale {
     closed: Bool = false;    // sold or cancelled; final
     nftTo: Address? = null;  // who the NFT was sent to on closing (buyer or seller)
     strayFrom: Address? = null;      // sender of cfg.nft whose return may have failed (never the active deposit)
+    nftRescued: Bool = false;        // the registry rescued cfg.nft out of here (8-AI round 3)
     returningTo: Address? = null;    // sender of cfg.nft whose return is in flight (recorded only if it bounces)
     returnSeq: Int as uint32 = 0;      // sequence number of the latest marked return
     owedTo: Address? = null;         // who RetryDelivery may still send cfg.nft to once closed (a bounced delivery/return); null = owed to nobody
@@ -90,6 +91,15 @@ contract Sale {
         // RetryDelivery can only ever return it to them.
         // Also kept (never auto-returned) if the contract was never set up by the
         // registry (defence only, 8-AI review F3, 16 Dec 2026).
+        // After a rescue of cfg.nft (8-AI round 3, ChatGPT): this notice may be a late
+        // one for the copy that was rescued away (the rescue and the notice come from
+        // different senders, so no order). A return of it would bounce and record a
+        // false owedTo. So nothing is returned or recorded: the value goes back to the
+        // sender, and a copy that really is here stays owed to nobody (RescueStray).
+        if (ctx.sender == self.cfg.nft && self.nftRescued) {
+            send(SendParameters{ to: msg.prevOwner, value: 0, mode: SendRemainingValue | SendIgnoreErrors, bounce: false, body: "NFT not returned: ask support".asComment() });
+            return;
+        }
         if (ctx.sender == self.cfg.nft && (ctx.value < RETURN_MIN || !self.deployed)) {
             self.keepStray(msg.prevOwner);
             return;
@@ -281,10 +291,12 @@ contract Sale {
                 // flight (different senders, no order). Closed, that late notification can
                 // never activate a listing whose NFT has gone, so nobody can Buy nothing.
                 self.closed = true;
+                self.nftRescued = true;
                 sendNftWithValue(msg.nft, msg.queryId, msg.to);
                 refundRest(self.cfg.seller, "Listing closed");
                 return;
             }
+            self.nftRescued = true;
         }
         sendNftWithValue(msg.nft, msg.queryId, msg.to);
     }

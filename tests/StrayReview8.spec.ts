@@ -213,6 +213,18 @@ describe('8-AI review round 1 follow-ups', () => {
         expect((await s2.getState()).active).toBe(false);
         const buy = await s2.send(env.buyer.getSender(), { value: toNano('5') + TRADE_GAS }, { $$type: 'Buy', queryId: 0n, expectedPrice: toNano('5') });
         expect(buy.transactions).toHaveTransaction({ to: sale.address, success: false });
+        // 8-AI round 3 (ChatGPT): the late notice is NOT returned (that would bounce and
+        // record a false owedTo); nothing is recorded or locked.
+        expect(await s2.getOwedTo()).toBeNull();
+        expect(await s2.getReturningTo()).toBeNull();
+        expect(await s2.getStrayFrom()).toBeNull();
+        // A later real arrival (with notice) is not auto-returned either: it stays owed to
+        // nobody and the registry owner can rescue it again.
+        await transferNft(env.nft, env.seller, sale.address);
+        expect(await env.nft.getOwner()).toEqualAddress(sale.address);
+        expect(await s2.getOwedTo()).toBeNull();
+        await rescue(env, sale.address, env.nft.address, env.seller.address);
+        expect(await env.nft.getOwner()).toEqualAddress(env.seller.address);
     });
 
     it('ChatGPT r1: an ACTIVE listing\'s NFT can never be rescued', async () => {
