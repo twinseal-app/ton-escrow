@@ -95,6 +95,10 @@ contract Deal {
             // fault is documented, not handled.
             self.returningTo = null;
         }
+        // The deposit must carry NFT_TRANSFER_VALUE (unlike Sale/Offer): if the buyer has
+        // already paid, this deposit settles at once and its forward pays the delivery.
+        // A smaller deposit is treated like any stray below (returned or kept), never lost
+        // (8-AI whole-picture pass, 16 Dec 2026: intentional, unchanged from the live version).
         if (ctx.sender == self.cfg.nft && self.isOpen() && msg.prevOwner == self.cfg.seller
             && !self.sellerDeposited && ctx.value >= NFT_TRANSFER_VALUE) {
             self.sellerDeposited = true;
