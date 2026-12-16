@@ -112,7 +112,8 @@ export function RescueSection({ act, canAct }: { act: (m: TxMessage) => void; ca
                 {toA && !target && <>
                     <div className="small">The item will go to: <code className="addr">{full}</code></div>
                     <div className="muted small">Same address as wallets often show it: <code className="addr">{plain}</code></div>
-                    <input placeholder="Type the last 6 characters of that address, from the proof, to confirm" value={confirm} disabled={busy} onChange={(e) => setConfirm(e.target.value)} />
+                    <div className="muted small">To confirm, type the last 6 characters of that address, copied from the proof:</div>
+                    <input placeholder="Last 6 characters" maxLength={6} value={confirm} disabled={busy} onChange={(e) => setConfirm(e.target.value)} />
                 </>}
                 <button disabled={!canAct || !ready || busy} onClick={prepare}>{busy ? 'Checking again…' : 'Check again and prepare the rescue order'}</button>
             </>}
