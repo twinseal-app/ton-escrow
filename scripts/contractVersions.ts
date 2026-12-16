@@ -11,7 +11,12 @@ import { Deal, DealConfig } from '../build/Marketplace/Marketplace_Deal';
 export type Kind = 'sale' | 'offer' | 'deal';
 export type Version = 1 | 2;
 
-/** Registries that deploy version 1 code (mainnet only; the testnet registry runs an older test build). */
+/** Registries that deploy version 1 code (mainnet only; the testnet registry runs an older test build).
+ * KNOWN LIMIT (Low, accepted in the 8-AI review of item 78): this list is not network-aware. On testnet,
+ * someone could deploy the identical v1 registry state at this same address and make "version 1" trades that
+ * a testnet keeper or chat server would accept. Testnet only, test coins only; acceptance there is no security
+ * guarantee. The chat server runs on mainnet only (chat-server/wrangler.toml TON_NETWORK = "mainnet"), and the
+ * app's own list (app/src/contractVersions.ts) is used on mainnet only. */
 export const V1_REGISTRIES: Address[] = ['EQB6U6IYcHaIbNFuFxgKVf2DTDhl-bEpk9akSyo69K0ni9W3'].map((a) => Address.parse(a));
 
 export const V1_HEX: Record<Kind, string> = {

@@ -194,6 +194,18 @@ export function txRescueStray(registry: Address, trade: Address, nft: Address, t
     return { address: registry.toString(), amount: toNano('0.15').toString(), payload: b64(body), summary: `RESCUE: send the item ${nft.toString()} held in trade ${trade.toString()} to ${to.toString()}` };
 }
 
+/** Why `to` can't receive a rescued item because of what it is on chain: one of our registries, or a Twinseal
+ *  trade contract (the item would land in another trade as a new stray). null = neither. A failed read throws. */
+export async function destinationContractRefusal(to: Address): Promise<string | null> {
+    if (registryVersion(to) !== null) return 'That is a Twinseal registry contract.';
+    const st = await client.getContractState(to);
+    if (st.state === 'active' && st.code) {
+        const codes = await knownCodes();
+        if (codes[Cell.fromBoc(st.code)[0].hash().toString('hex')]) return 'That is a Twinseal trade contract, not a wallet.';
+    }
+    return null;
+}
+
 /** Read a contract that the user opened from a shared link, and check it is genuinely ours. */
 export async function readVerified(address: Address): Promise<AnyState | null> {
     if (!REGISTRY) return null;

@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { Address } from '@ton/core';
 import { EXPLORER } from '../config';
-import { AnyState, ItemRecord, TxMessage, nftData, readItemRecord, readVerified, rescueRefusal, rescueTargetRefusal, txRescueStray } from '../chain';
+import { AnyState, ItemRecord, TxMessage, destinationContractRefusal, nftData, readItemRecord, readVerified, rescueRefusal, rescueTargetRefusal, txRescueStray } from '../chain';
 
 const parse = (t: string) => { try { return Address.parse(t.trim()); } catch { return null; } };
 
@@ -57,8 +57,12 @@ export function RescueSection({ act, canAct }: { act: (m: TxMessage) => void; ca
     const refusal = res ? refusalOf(res) : null;
     const target = res && toA ? rescueTargetRefusal(res.st.s.registry, res.addr, res.nft, toA) : null;
     const full = toA ? toA.toString() : '';
-    // The last 6 characters of the destination, typed by hand: a wrong or swapped address is caught before signing.
-    const confirmed = !!full && confirm.trim() === full.slice(-6);
+    // The same address as wallets and Tonviewer often show it (non-bounceable form): its ending differs.
+    const plain = toA ? toA.toString({ bounceable: false }) : '';
+    // The last 6 characters of the destination, typed by hand from the proof (either form): a wrong or swapped
+    // address is caught before signing.
+    const typed = confirm.trim();
+    const confirmed = !!full && typed.length === 6 && (typed === full.slice(-6) || typed === plain.slice(-6));
     const ready = !!res && !!res.rec && !refusal && !!toA && !target && confirmed;
     const prepare = async () => {
         if (!res || !toA || !ready) return;
@@ -72,6 +76,10 @@ export function RescueSection({ act, canAct }: { act: (m: TxMessage) => void; ca
             const why = refusalOf(again);
             setRes(again);
             if (why) return setErr(`The trade changed since the check and would now refuse: ${why}`);
+            // The destination too, against the fresh read, and what it is on chain (8-AI review of item 78, round 1).
+            const bad = rescueTargetRefusal(again.st.s.registry, again.addr, again.nft, toA) ?? await destinationContractRefusal(toA);
+            if (n !== seq.current) return;
+            if (bad) return setErr(bad);
             act(txRescueStray(again.st.s.registry, again.addr, again.nft, toA));
         } catch (e) { if (n === seq.current) setErr(e instanceof Error && e.message ? e.message : "Couldn't read the trade just now. Try again in a minute."); }
         finally { if (n === seq.current) setBusy(false); }
@@ -83,8 +91,8 @@ export function RescueSection({ act, canAct }: { act: (m: TxMessage) => void; ca
             <p className="muted small">Only for an item that sits in a trade contract with nobody on record: sent there without a notice,
                 or sent back after its trade finished. Before sending it anywhere, get proof from the person asking: the transfer
                 that put it there, from their wallet, on Tonviewer. The order goes through the registry, which logs it on-chain.</p>
-            <input placeholder="Trade contract address" value={trade} onChange={(e) => { setTrade(e.target.value); reset(); }} />
-            <input placeholder="Item address (leave empty for the trade's own item)" value={item} onChange={(e) => { setItem(e.target.value); reset(); }} />
+            <input placeholder="Trade contract address" value={trade} disabled={busy && !!res} onChange={(e) => { setTrade(e.target.value); reset(); }} />
+            <input placeholder="Item address (leave empty for the trade's own item)" value={item} disabled={busy && !!res} onChange={(e) => { setItem(e.target.value); reset(); }} />
             <button className="ghost" disabled={busy || !tA} onClick={check}>{busy ? 'Checking…' : 'Check this trade'}</button>
             {err && <div className="warnc small">{err}</div>}
             {res && <div className="card small stack">
@@ -98,12 +106,13 @@ export function RescueSection({ act, canAct }: { act: (m: TxMessage) => void; ca
                     : <div className="note">The trade would accept a rescue of this item.</div>}
             </div>}
             {res && res.rec && !refusal && <>
-                <input placeholder="Send the item to (wallet address)" value={to} onChange={(e) => { setTo(e.target.value); setConfirm(''); }} />
+                <input placeholder="Send the item to (wallet address)" value={to} disabled={busy} onChange={(e) => { setTo(e.target.value); setConfirm(''); }} />
                 {to && !toA && <div className="warnc small">That is not a valid address.</div>}
                 {target && <div className="warnc small">{target}</div>}
                 {toA && !target && <>
                     <div className="small">The item will go to: <code className="addr">{full}</code></div>
-                    <input placeholder="Type the last 6 characters of that address to confirm" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+                    <div className="muted small">Same address as wallets often show it: <code className="addr">{plain}</code></div>
+                    <input placeholder="Type the last 6 characters of that address, from the proof, to confirm" value={confirm} disabled={busy} onChange={(e) => setConfirm(e.target.value)} />
                 </>}
                 <button disabled={!canAct || !ready || busy} onClick={prepare}>{busy ? 'Checking again…' : 'Check again and prepare the rescue order'}</button>
             </>}

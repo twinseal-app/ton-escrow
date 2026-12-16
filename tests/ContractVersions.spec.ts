@@ -169,7 +169,14 @@ describe('item 78 review: pull-back and rescue in the app', () => {
     it('the rescue page checks again right before preparing, drops answers for an old input, and needs the destination confirmed by hand', () => {
         expect(rs).toContain('const again = await readNow(res.addr, res.own ? null : res.nft);');
         expect(rs).toContain('if (n !== seq.current) return;');
-        expect(rs).toContain("const confirmed = !!full && confirm.trim() === full.slice(-6);");
+        // Either form of the address (as wallets and Tonviewer show it), exactly 6 characters.
+        expect(rs).toContain("const confirmed = !!full && typed.length === 6 && (typed === full.slice(-6) || typed === plain.slice(-6));");
+        // The destination is checked again against the fresh read and against what it is on chain.
+        expect(rs).toContain('const bad = rescueTargetRefusal(again.st.s.registry, again.addr, again.nft, toA) ?? await destinationContractRefusal(toA);');
+        // Nothing the order is built from can be edited while it is being prepared.
+        expect(rs).toContain('value={to} disabled={busy}');
+        expect(rs).toContain('value={confirm} disabled={busy}');
+        expect(ch).toContain("if (codes[Cell.fromBoc(st.code)[0].hash().toString('hex')]) return 'That is a Twinseal trade contract, not a wallet.';");
         expect(rs).not.toContain('ask Claude');
         expect(ch).toContain("if (registryVersion(registry) !== 2) throw new Error('Only a trade of the current contract version can be rescued here.');");
     });
@@ -201,6 +208,10 @@ describe('item 78 review: version table and rescue destinations', () => {
         expect(() => codeTable(hashes.map((h, i) => [h, { kind: kinds[i % 3], ver: i < 3 ? 2 : 1 }]))).not.toThrow();
         expect(() => codeTable([[hashes[0], { kind: 'sale', ver: 2 }], [hashes[0], { kind: 'sale', ver: 1 }]])).toThrow('share one code hash');
     });
+    it('the network-blind version 1 list is a documented known limit', () => {
+        expect(readFileSync('scripts/contractVersions.ts', 'utf8')).toContain('KNOWN LIMIT (Low, accepted in the 8-AI review of item 78)');
+        expect(readFileSync('chat-server/wrangler.toml', 'utf8')).toMatch(/TON_NETWORK = "mainnet"/);
+    });
     it('a rescue never goes to the zero address, the trade, the registry or the item itself', () => {
         const reg = a(1), trade = a(2), nft = a(3), ok = a(4);
         expect(rescueTargetRefusal(reg, trade, nft, ok)).toBeNull();
@@ -208,5 +219,6 @@ describe('item 78 review: version table and rescue destinations', () => {
         expect(rescueTargetRefusal(reg, trade, nft, trade)).toMatch(/trade contract/);
         expect(rescueTargetRefusal(reg, trade, nft, reg)).toMatch(/registry/);
         expect(rescueTargetRefusal(reg, trade, nft, nft)).toMatch(/item itself/);
+        expect(rescueTargetRefusal(reg, trade, nft, new Address(-1, Buffer.alloc(32, 7)))).toMatch(/workchain 0/);
     });
 });
