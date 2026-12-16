@@ -68,12 +68,15 @@ export function RescueSection({ act, canAct }: { act: (m: TxMessage) => void; ca
     useEffect(() => {
         if (!full) return;
         let live = true;
-        destinationContractRefusal(Address.parse(full)).then((bad) => { if (live) setDest({ to: full, bad }); }, () => { /* unknown: prepare checks again */ });
+        destinationContractRefusal(Address.parse(full)).then((bad) => { if (live) setDest({ to: full, bad }); },
+            () => { if (live) setDest({ to: full, bad: null }); }); // unknown: prepare checks again, fail-closed
         return () => { live = false; };
     }, [full]);
-    const destBad = dest && dest.to === full ? dest.bad : null;
+    // The button waits until this early check has answered for the address now on screen (round 3).
+    const destDone = !!dest && dest.to === full;
+    const destBad = destDone ? dest.bad : null;
     const confirmed = !!full && typed.length === 6 && (typed === full.slice(-6) || typed === plain.slice(-6));
-    const ready = !!res && !!res.rec && !refusal && !!toA && !target && !destBad && confirmed;
+    const ready = !!res && !!res.rec && !refusal && !!toA && !target && destDone && !destBad && confirmed;
     const prepare = async () => {
         if (!res || !toA || !ready) return;
         const n = ++seq.current;

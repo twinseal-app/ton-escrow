@@ -194,10 +194,11 @@ export function txRescueStray(registry: Address, trade: Address, nft: Address, t
     return { address: registry.toString(), amount: toNano('0.15').toString(), payload: b64(body), summary: `RESCUE: send the item ${nft.toString()} held in trade ${trade.toString()} to ${to.toString()}` };
 }
 
+const RETIRED_ADDRS: Address[] = RETIRED_REGISTRIES.map((a) => Address.parse(a));
 /** Why `to` can't receive a rescued item because of what it is on chain: one of our registries, or a Twinseal
  *  trade contract (the item would land in another trade as a new stray). null = neither. A failed read throws. */
 export async function destinationContractRefusal(to: Address): Promise<string | null> {
-    const retired = RETIRED_REGISTRIES.map((a) => Address.parse(a));
+    const retired = RETIRED_ADDRS;
     if (registryVersion(to) !== null || retired.some((r) => r.equals(to))) return knownContractRefusal(to, true, retired, null, {});
     const st = await client.getContractState(to);
     const hash = st.state === 'active' && st.code ? Cell.fromBoc(st.code)[0].hash().toString('hex') : null;
