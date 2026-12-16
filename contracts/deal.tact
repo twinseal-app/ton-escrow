@@ -408,6 +408,12 @@ contract Deal {
     }
 
     // Who sent the cfg.nft this OPEN trade holds as a stray (null = none) (F10).
+    // True once the registry rescued cfg.nft out of here: a dead contract whose later
+    // cfg.nft arrivals are never auto-returned, only rescued (8-AI round 4, Info).
+    get fun nftRescued(): Bool {
+        return self.nftRescued;
+    }
+
     get fun strayFrom(): Address? {
         return self.strayFrom;
     }

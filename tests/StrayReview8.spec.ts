@@ -218,6 +218,7 @@ describe('8-AI review round 1 follow-ups', () => {
         expect(await s2.getOwedTo()).toBeNull();
         expect(await s2.getReturningTo()).toBeNull();
         expect(await s2.getStrayFrom()).toBeNull();
+        expect(await s2.getNftRescued()).toBe(true);
         // A later real arrival (with notice) is not auto-returned either: it stays owed to
         // nobody and the registry owner can rescue it again.
         await transferNft(env.nft, env.seller, sale.address);
