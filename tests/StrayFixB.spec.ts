@@ -2,7 +2,7 @@
 // Fix B (closes R7-8) and item C, agreed by all 8 AIs on 16 Dec 2026:
 // - An NFT that reaches a trade WITHOUT a notification is never handed to the trade's creator
 //   (who may not own it). It is owed to nobody; only the registry owner (2-of-3 multisig) can
-//   return it with RescueStray, which the registry logs on-chain (RescueLogged).
+//   return it with RescueStray, which the registry logs on-chain (RescueRequested).
 // - Item C: a closing delivery is marked and confirmed by the NFT's Excesses receipt. After that
 //   the trade owes the NFT to nobody, so a later silent re-send cannot be pulled to the old buyer/seller.
 import { toNano } from '@ton/core';

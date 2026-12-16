@@ -83,6 +83,12 @@ contract Deal {
         // NFT here with nothing recorded.
         if (ctx.sender == self.cfg.nft) {
             setGasLimit(NOTICE_GAS_LIMIT);
+            // cfg.nft is here, so any earlier marked send of it is over: it can only come
+            // back after it left us, and its bounce or Excesses arrives before this (same
+            // sender, same receiver). This also releases the lock of an NFT that never
+            // sends Excesses (8-AI review round 1, Perplexity F9/F3). A late receipt of
+            // the old send can't clear a newer one: Excesses checks the current seq.
+            self.returningTo = null;
         }
         if (ctx.sender == self.cfg.nft && self.isOpen() && msg.prevOwner == self.cfg.seller
             && !self.sellerDeposited && ctx.value >= NFT_TRANSFER_VALUE) {
@@ -98,16 +104,22 @@ contract Deal {
         // little value to pay for the return is KEPT instead, and its sender
         // recorded, so the record always means "we hold this sender's NFT" and
         // RetryDelivery can only ever return it to them.
-        if (ctx.sender == self.cfg.nft && ctx.value < RETURN_MIN) {
+        // Also kept (never auto-returned) if the contract was never set up by the
+        // registry (defence only, 8-AI review F3, 16 Dec 2026).
+        if (ctx.sender == self.cfg.nft && (ctx.value < RETURN_MIN || !self.deployed)) {
             self.keepStray(msg.prevOwner);
             return;
         }
         if (ctx.sender == self.cfg.nft) {
             // Remember who sent it: if the NFT refuses this return and it bounces,
             // the bounce handler records them, so RetryDelivery returns it to them.
+            // STRICT (no SendIgnoreErrors, 8-AI review F2): if the return can't be paid
+            // the whole transaction rolls back and the NFT is simply unrecorded (owed to
+            // nobody, RescueStray after close); a dropped send with returningTo set
+            // would instead block RetryDelivery and RescueStray forever.
             self.returningTo = msg.prevOwner;
             self.returnSeq = (self.returnSeq + 1) % 4294967296;
-            sendMarkedReturn(ctx.sender, msg.prevOwner, self.returnSeq);
+            sendMarkedReturnStrict(ctx.sender, msg.prevOwner, self.returnSeq);
             return;
         }
         returnNft(ctx.sender, msg.queryId, msg.prevOwner);
@@ -252,6 +264,12 @@ contract Deal {
         refundRest(seller, "Deal change");
     }
 
+    // INVARIANT (8-AI review F11): at most one marked cfg.nft send is outstanding;
+    // returningTo != null means it is in flight; strayFrom and returningTo are never
+    // both set (we either hold cfg.nft or are sending it, never both). Messages from
+    // cfg.nft to this contract arrive in the order cfg.nft sent them, so the in-flight
+    // send's Excesses or bounce always lands before cfg.nft can arrive here again.
+    // Closing does NOT wait for it (R5): its bounce still lands later in owedTo.
     // A marked return of an unexpected cfg.nft is unresolved until its Excesses
     // receipt (delivered) or its bounce (refused, sender recorded) arrives. Until
     // then nobody may move cfg.nft, so it can only ever go back to its sender
@@ -265,6 +283,7 @@ contract Deal {
     // the contract then owes it to nobody) or refuses it (bounce: owedTo = recipient,
     // so RetryDelivery can try again). Nothing else may move cfg.nft meanwhile.
     fun startDelivery(to: Address) {
+        require(!self.returnPending(), "Return in progress");   // callers guarantee it (8-AI F9)
         self.owedTo = null;
         self.returningTo = to;
         self.returnSeq = (self.returnSeq + 1) % 4294967296;
@@ -326,14 +345,20 @@ contract Deal {
 
     receive(msg: RescueStray) {
         require(sender() == self.registry, "Only registry");
-        require(!self.returnPending(), "Return in progress");
+        require(context().value >= RETRY_GAS, "Not enough TON");
+        // Any other NFT is never part of the trade: rescuable at any time (8-AI F6).
         // cfg.nft only when the contract owes it to nobody: never deposited, or already
         // delivered and then sent back here without a notification (Fix B, item C).
-        require(self.closed && (msg.nft != self.cfg.nft || self.owedTo == null), "Not a stray");
+        if (msg.nft == self.cfg.nft) {
+            require(!self.returnPending(), "Return in progress");
+            require(self.closed && self.owedTo == null, "Not a stray");
+        }
         sendNftWithValue(msg.nft, msg.queryId, msg.to);
     }
 
-    // Only NFT transfers can bounce (failed delivery, retries, rescues).
+    // Only our marked cfg.nft sends are handled (8-AI review F4). Any other bounce
+    // (a refused RescueStray, a foreign NFT's return) just leaves its value here.
+    // Tact has already skipped the 0xFFFFFFFF bounce prefix before this runs.
     bounced(msg: Slice) {
         // Our return of an unexpected cfg.nft was refused: we still hold it, so
         // record its sender (the only one RetryDelivery may then send it to).
@@ -348,11 +373,11 @@ contract Deal {
                 // A closed trade keeps nothing but its reserve: the bounced gas goes on
                 // to whoever the NFT is now owed to (they need it to pull the NFT).
                 refundRest(to, "Returned gas");
+            } else {
+                // Open: pass on only this bounce's own value to the NFT's owner (it was
+                // paid for their return), never the trade's balance (8-AI F5).
+                send(SendParameters{ to: to, value: 0, mode: SendRemainingValue | SendIgnoreErrors, bounce: false, body: "Returned gas".asComment() });
             }
-            return;
-        }
-        if (self.closed && self.nftTo != null) {
-            refundRest(self.nftTo!!, "Returned gas");
         }
     }
 
@@ -360,6 +385,16 @@ contract Deal {
     // delivered, or never deposited, so only RescueStray can move a copy found here).
     get fun owedTo(): Address? {
         return self.owedTo;
+    }
+
+    // Who a marked cfg.nft send is in flight to (null = none): "return in progress" (F10).
+    get fun returningTo(): Address? {
+        return self.returningTo;
+    }
+
+    // Who sent the cfg.nft this OPEN trade holds as a stray (null = none) (F10).
+    get fun strayFrom(): Address? {
+        return self.strayFrom;
     }
 
     get fun state(): DealState {

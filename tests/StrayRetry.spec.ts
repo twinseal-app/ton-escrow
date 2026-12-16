@@ -68,6 +68,9 @@ describe('stray NFT in an open trade: RetryDelivery that bounces keeps the owner
         expect(rr.transactions).toHaveTransaction({ from: env.nft.address, to: sale.address, inMessageBounced: true });
         await lock(env, false);
         await sale.send(env.stranger.getSender(), { value: toNano('0.2') }, { $$type: 'CancelSale', queryId: 0n });
+        // Owed to its owner (8-AI review F8: pulled, not pushed at the lister's cost).
+        expect(await sale.getOwedTo()).toEqualAddress(env.seller.address);
+        await retry(env, sale);
         expect(await env.nft.getOwner()).not.toEqualAddress(env.stranger.address);
         expect(await env.nft.getOwner()).toEqualAddress(env.seller.address);
         const st = await sale.getState();

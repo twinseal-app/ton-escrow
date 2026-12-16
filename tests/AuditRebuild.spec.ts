@@ -181,13 +181,15 @@ describe('Audit round 4 fixes', () => {
     const retry = (c: any, who: any, value = toNano('0.1')) =>
         c.send(who.getSender(), { value }, { $$type: 'RetryDelivery', queryId: 0n });
 
-    it('Sale: a third party\'s NFT sent with too little value is kept for THEM; cancel returns it to them, not the seller', async () => {
+    it('Sale: a third party\'s NFT sent with too little value is kept for THEM; after cancel it is owed to them (they pull it), never the seller', async () => {
         const nft = await deployNft(env.chain, env.stranger);
         env.nft = nft;
         const { sale } = await createSale(env, toNano('10'));
         await transferNft(nft, env.stranger, sale.address, toNano('0.01'));
         expect(await nft.getOwner()).toEqualAddress(sale.address);
         await sale.send(env.seller.getSender(), { value: toNano('0.1') }, { $$type: 'CancelSale', queryId: 0n });
+        expect(await sale.getOwedTo()).toEqualAddress(env.stranger.address);   // 8-AI review F8
+        await retry(sale, env.seller);                                          // whoever pays, it goes to them
         expect(await nft.getOwner()).toEqualAddress(env.stranger.address);
     });
 

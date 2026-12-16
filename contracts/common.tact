@@ -136,21 +136,17 @@ fun emptyForwardPayload(): Slice {
 fun sendNft(nft: Address, queryId: Int, newOwner: Address, value: Int, mode: Int) {
     let q: Int = queryId;
     if ((q >> 32) == RETURN_TAG) {
-        q = 0;   // reserved for sendMarkedReturn()
+        q = 0;   // reserved for our marked sends (markedQueryId)
     }
     sendNftRaw(nft, q, newOwner, value, mode);
 }
 
-// Our return number `seq` of an unexpected cfg.nft, tagged with markedQueryId(seq).
-// The response (Excesses) comes back to us, so a successful return is confirmed at once.
-fun sendMarkedReturn(nft: Address, to: Address, seq: Int) {
-    sendNftTo(nft, markedQueryId(seq), to, myAddress(), 0, SendRemainingValue | SendIgnoreErrors);
-}
-
-// The same marked return, but without SendIgnoreErrors: if the transfer cannot be
-// sent, the whole transaction fails and nothing is changed, so a return can never
-// be recorded as "in flight" (returningTo set) when no transfer actually left.
-// Used by RetryDelivery for an open trade's stray, where the caller pays the gas.
+// Our return number `seq` of cfg.nft, tagged with markedQueryId(seq); the response
+// (Excesses) comes back to us, so a successful return is confirmed at once.
+// No SendIgnoreErrors: if the transfer cannot be sent, the whole transaction fails
+// and nothing is changed, so a return can never be recorded as "in flight"
+// (returningTo set) when no transfer actually left (8-AI review F2, 16 Dec 2026).
+// Used for every return: the automatic one on arrival and RetryDelivery's.
 fun sendMarkedReturnStrict(nft: Address, to: Address, seq: Int) {
     sendNftTo(nft, markedQueryId(seq), to, myAddress(), 0, SendRemainingValue);
 }

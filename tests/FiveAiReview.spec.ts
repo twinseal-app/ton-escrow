@@ -99,8 +99,12 @@ describe('Round 7: H-01 fix also covers Sale and Offer, and normal returns are u
         await transferNft(env.nft, env.stranger, sale.address, toNano('0.05'));
         expect(await env.nft.getOwner()).toEqualAddress(sale.address);
         await unlock();
-        // The seller cancels the (never active) listing: the NFT goes to whoever sent it.
+        // The seller cancels the (never active) listing: the NFT is owed to whoever sent it,
+        // who pulls it with RetryDelivery (8-AI review F8: the seller doesn't pay for it).
         await sale.send(env.seller.getSender(), { value: toNano('0.2') }, { $$type: 'CancelSale', queryId: 0n });
+        expect(await env.nft.getOwner()).toEqualAddress(sale.address);
+        expect(await sale.getOwedTo()).toEqualAddress(env.stranger.address);
+        await sale.send(env.stranger.getSender(), { value: toNano('0.1') }, { $$type: 'RetryDelivery', queryId: 0n });
         expect(await env.nft.getOwner()).toEqualAddress(env.stranger.address);
     });
 
