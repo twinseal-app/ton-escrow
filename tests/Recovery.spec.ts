@@ -3,7 +3,7 @@
 // OTC buyer overpayment (always returned to the buyer).
 import { toNano } from '@ton/core';
 import '@ton/test-utils';
-import { setup, createSale, createOffer, createDeal, transferNft, deployNft, paid, fee, Env, COMMITMENT, TRADE_GAS, MIN_RESERVE } from './helpers';
+import { setup, createSale, createOffer, createDeal, transferNft, deployNft, paid, fee, Env, COMMITMENT, TRADE_GAS, MIN_RESERVE, paidPayouts } from './helpers';
 
 const lock = (env: Env, locked: boolean) => env.nft.send(env.stranger.getSender(), { value: toNano('0.02') }, { $$type: 'SetLocked', locked });
 const retry = (c: any, who: any, value = toNano('0.1')) => c.send(who.getSender(), { value }, { $$type: 'RetryDelivery', queryId: 0n });
@@ -81,13 +81,20 @@ describe('NFT sent without a notification (zero forward amount)', () => {
     let env: Env;
     beforeEach(async () => { env = await setup(); });
 
-    it('deal: after closing, the seller pulls the NFT back with RetryDelivery', async () => {
+    // Fix B (next contract version): an NFT that arrived with no notification is never handed to
+    // the deal's seller, who may not own it (R7-8). Only the registry owner can return it.
+    it('deal: after closing, RetryDelivery cannot pull a silent NFT; the registry owner rescues it', async () => {
         const { deal } = await createDeal(env, toNano('10'));
         await transferNft(env.nft, env.seller, deal.address, 0n);
         expect(await env.nft.getOwner()).toEqualAddress(deal.address);
         expect((await deal.getState()).sellerDeposited).toBe(false);
         await deal.send(env.seller.getSender(), { value: toNano('0.05') }, { $$type: 'DealClose', queryId: 0n });
+        expect(await deal.getOwedTo()).toBeNull();
         await retry(deal, env.seller);
+        expect(await env.nft.getOwner()).toEqualAddress(deal.address);
+        await rescue(env, env.stranger, deal.address, env.nft.address, env.stranger.address);   // not the owner: refused
+        expect(await env.nft.getOwner()).toEqualAddress(deal.address);
+        await rescue(env, env.owner, deal.address, env.nft.address, env.seller.address);
         expect(await env.nft.getOwner()).toEqualAddress(env.seller.address);
     });
 
@@ -143,7 +150,7 @@ describe('OTC buyer overpayment always goes back to the buyer', () => {
         await transferNft(env.nft, env.seller, deal.address, toNano('0.1'));
         const r = await deal.send(env.buyer.getSender(), { value: price + TRADE_GAS + COMMITMENT + toNano('5') }, { $$type: 'DealPay', queryId: 0n, expectedPrice: price });
         expect(await env.nft.getOwner()).toEqualAddress(env.buyer.address);
-        expect(paid(r, deal.address, env.buyer.address)).toBe(COMMITMENT + toNano('0.08') + toNano('5'));
+        expect(paidPayouts(r, deal.address, env.buyer.address)).toBe(COMMITMENT + toNano('0.08') + toNano('5'));
         const otcFee = toNano('0.5');
         expect(paid(r, deal.address, env.seller.address)).toBeLessThan(price - otcFee + COMMITMENT + toNano('0.2'));
         void fee;

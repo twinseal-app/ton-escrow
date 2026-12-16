@@ -72,7 +72,7 @@ describe('stray NFT in an open trade: RetryDelivery that bounces keeps the owner
         expect(await env.nft.getOwner()).toEqualAddress(env.seller.address);
         const st = await sale.getState();
         expect(st.closed).toBe(true);
-        expect(st.nftTo!).toEqualAddress(env.seller.address);
+        expect(st.nftTo).toBeNull();   // the listing's outcome: never sold, never back to the lister
     });
 
     it('Deal: retry bounces, creator closes: the NFT goes to its owner, not the creator', async () => {
@@ -81,9 +81,8 @@ describe('stray NFT in an open trade: RetryDelivery that bounces keeps the owner
         await retry(env, deal);
         await lock(env, false);
         await deal.send(env.stranger.getSender(), { value: toNano('0.1') }, { $$type: 'DealClose', queryId: 0n });
-        const st = await deal.getState();
-        expect(st.closed).toBe(true);
-        expect(st.nftTo!).toEqualAddress(env.seller.address);
+        expect((await deal.getState()).closed).toBe(true);
+        expect(await deal.getOwedTo()).toEqualAddress(env.seller.address);
         // Whoever pulls it, it can only go to the owner.
         await retry(env, deal);
         expect(await env.nft.getOwner()).toEqualAddress(env.seller.address);
@@ -95,9 +94,8 @@ describe('stray NFT in an open trade: RetryDelivery that bounces keeps the owner
         await retry(env, offer);
         await lock(env, false);
         await offer.send(env.stranger.getSender(), { value: toNano('0.05') }, { $$type: 'CloseOffer', queryId: 0n });
-        const st = await offer.getState();
-        expect(st.closed).toBe(true);
-        expect(st.nftTo!).toEqualAddress(env.seller.address);
+        expect((await offer.getState()).closed).toBe(true);
+        expect(await offer.getOwedTo()).toEqualAddress(env.seller.address);
         await retry(env, offer);
         expect(await env.nft.getOwner()).toEqualAddress(env.seller.address);
     });
@@ -157,12 +155,10 @@ describe('stray NFT in an open trade: RetryDelivery that bounces keeps the owner
         const it1 = await env.chain.sendMessageIter(internal({ from: env.stranger.address, to: sale.address, value: toNano('0.07'), body: retryBody() }), { allowParallel: true });
         await it1.next();
         await sale.send(env.stranger.getSender(), { value: toNano('0.2') }, { $$type: 'CancelSale', queryId: 0n });
-        let st = await sale.getState();
-        expect(st.closed).toBe(true);
-        expect(st.nftTo).toBeNull();   // cancel did not touch the NFT
+        expect((await sale.getState()).closed).toBe(true);
+        expect(await sale.getOwedTo()).toBeNull();   // cancel did not touch the NFT
         for await (const _ of it1) { /* bounce arrives after the cancel */ }
-        st = await sale.getState();
-        expect(st.nftTo!).toEqualAddress(env.seller.address);
+        expect(await sale.getOwedTo()).toEqualAddress(env.seller.address);
         await lock(env, false);
         await retry(env, sale);
         expect(await env.nft.getOwner()).toEqualAddress(env.seller.address);
@@ -178,7 +174,7 @@ describe('stray NFT in an open trade: RetryDelivery that bounces keeps the owner
         const blocked = await retry(env, deal);
         expect(blocked.transactions).toHaveTransaction({ to: deal.address, success: false });
         for await (const _ of it1) { /* bounce */ }
-        expect((await deal.getState()).nftTo!).toEqualAddress(env.seller.address);
+        expect(await deal.getOwedTo()).toEqualAddress(env.seller.address);
         await lock(env, false);
         await retry(env, deal);
         expect(await env.nft.getOwner()).toEqualAddress(env.seller.address);

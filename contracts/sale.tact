@@ -40,6 +40,7 @@ contract Sale {
     strayFrom: Address? = null;      // sender of cfg.nft whose return may have failed (never the active deposit)
     returningTo: Address? = null;    // sender of cfg.nft whose return is in flight (recorded only if it bounces)
     returnSeq: Int as uint32 = 0;      // sequence number of the latest marked return
+    owedTo: Address? = null;         // who RetryDelivery may still send cfg.nft to once closed (a bounced delivery/return); null = owed to nobody
     // Current price. cfg (including cfg.price, the price at creation) never
     // changes, so the app can recompute this contract's address from
     // (registry, id, cfg) and reject look-alike copies.
@@ -107,8 +108,7 @@ contract Sale {
         let royalty: Int = bpsOf(price, self.cfg.royaltyBps);
         let sellerAmount: Int = price - fee - royalty;
 
-        self.returningTo = null;   // cfg.nft is leaving by another route
-        sendNft(self.cfg.nft, msg.queryId, ctx.sender, NFT_TRANSFER_VALUE, SendPayFwdFeesSeparately);
+        self.startDelivery(ctx.sender);
         payTo(self.cfg.feeWallet, fee, "Marketplace fee");
         payTo(self.cfg.royaltyAddr, royalty, "Royalty");
         payTo(self.cfg.seller, sellerAmount, "Sale proceeds");
@@ -125,20 +125,27 @@ contract Sale {
         if (self.returnPending()) {
             // A return of an unexpected NFT is unresolved: close the listing and refund
             // the seller, but do not touch the NFT (never active, so it is not the
-            // seller's). If that return bounces, its sender is recorded as nftTo.
+            // seller's). If that return bounces, its sender is recorded as owedTo.
             self.closed = true;
             refundRest(self.cfg.seller, "Listing cancelled");
             return;
         }
-        // An NFT we hold without a live listing belongs to whoever sent it.
-        let to: Address = self.cfg.seller;
-        if (!self.active && self.strayFrom != null) {
-            to = self.strayFrom!!;
-        }
         self.closed = true;
-        self.active = false;
-        self.nftTo = to;
-        sendNft(self.cfg.nft, msg.queryId, to, NFT_TRANSFER_VALUE, SendPayFwdFeesSeparately);
+        if (self.active) {
+            // The seller's own deposit (it arrived with their notification): back to them.
+            self.active = false;
+            self.nftTo = self.cfg.seller;
+            self.startDelivery(self.cfg.seller);
+        } else if (self.strayFrom != null) {
+            // Never active: an NFT we hold belongs to whoever sent it.
+            let to: Address = self.strayFrom!!;
+            self.strayFrom = null;
+            self.startDelivery(to);
+        }
+        // Never active and nothing recorded (Fix B, 16 Dec 2026): an NFT that arrived
+        // without a notification is NOT handed to the lister, who may not own it.
+        // It stays here, owed to nobody, until the registry's owner returns it to
+        // its real previous owner with RescueStray.
         refundRest(self.cfg.seller, "Listing cancelled");
     }
 
@@ -163,9 +170,20 @@ contract Sale {
     // A closed contract cannot already hold cfg.nft for someone else when it
     // receives it (nobody can send an NFT the contract owns), so the sender is
     // the rightful recipient. Before closing, it is kept apart in strayFrom.
+    // Send cfg.nft out at a close (item C, 16 Dec 2026), marked like a return: the
+    // recipient is on record (returningTo) until the NFT confirms delivery (Excesses:
+    // the contract then owes it to nobody) or refuses it (bounce: owedTo = recipient,
+    // so RetryDelivery can try again). Nothing else may move cfg.nft meanwhile.
+    fun startDelivery(to: Address) {
+        self.owedTo = null;
+        self.returningTo = to;
+        self.returnSeq = (self.returnSeq + 1) % 4294967296;
+        sendMarkedDelivery(self.cfg.nft, to, self.returnSeq);
+    }
+
     fun keepStray(sender: Address) {
         if (self.closed) {
-            self.nftTo = sender;
+            self.owedTo = sender;
         } else {
             self.strayFrom = sender;
         }
@@ -181,7 +199,7 @@ contract Sale {
             setGasLimit(NOTICE_GAS_LIMIT);
             let to: Address = self.returningTo!!;
             self.returningTo = null;
-            send(SendParameters{ to: to, value: 0, mode: SendRemainingValue | SendIgnoreErrors, bounce: false, body: "Returned NFT: gas change".asComment() });
+            send(SendParameters{ to: to, value: 0, mode: SendRemainingValue | SendIgnoreErrors, bounce: false, body: "NFT transfer: gas change".asComment() });
         }
     }
 
@@ -203,13 +221,22 @@ contract Sale {
             sendMarkedReturnStrict(self.cfg.nft, to, self.returnSeq);
             return;
         }
-        require(self.closed && self.nftTo != null, "Nothing to deliver");
-        sendNftWithValue(self.cfg.nft, msg.queryId, self.nftTo!!);
+        // Closed: only to whoever the contract still owes cfg.nft (a delivery or return
+        // that bounced). Marked, so a second bounce keeps them on record.
+        require(self.closed && self.owedTo != null, "Nothing to deliver");
+        let owed: Address = self.owedTo!!;
+        self.owedTo = null;
+        self.returningTo = owed;
+        self.returnSeq = (self.returnSeq + 1) % 4294967296;
+        sendMarkedReturnStrict(self.cfg.nft, owed, self.returnSeq);
     }
 
     receive(msg: RescueStray) {
         require(sender() == self.registry, "Only registry");
-        require(self.closed && msg.nft != self.cfg.nft, "Not a stray");
+        require(!self.returnPending(), "Return in progress");
+        // cfg.nft only when the contract owes it to nobody: never activated, or already
+        // delivered and then sent back here without a notification (Fix B, item C).
+        require(self.closed && (msg.nft != self.cfg.nft || self.owedTo == null), "Not a stray");
         sendNftWithValue(msg.nft, msg.queryId, msg.to);
     }
 
@@ -223,13 +250,25 @@ contract Sale {
             // Only the real NFT can bounce our own transfer, so our balance may pay
             // for recording it even if the bounce carries almost no value (DeepSeek B1).
             setGasLimit(NOTICE_GAS_LIMIT);
-            self.keepStray(self.returningTo!!);
+            let to: Address = self.returningTo!!;
+            self.keepStray(to);
             self.returningTo = null;
+            if (self.closed) {
+                // A closed trade keeps nothing but its reserve: the bounced gas goes on
+                // to whoever the NFT is now owed to (they need it to pull the NFT).
+                refundRest(to, "Returned gas");
+            }
             return;
         }
         if (self.closed && self.nftTo != null) {
             refundRest(self.nftTo!!, "Returned gas");
         }
+    }
+
+    // Who RetryDelivery may still send cfg.nft to once closed (null = owed to nobody:
+    // delivered, or never deposited, so only RescueStray can move a copy found here).
+    get fun owedTo(): Address? {
+        return self.owedTo;
     }
 
     get fun state(): SaleState {
