@@ -137,9 +137,16 @@ contract Offer {
         if (!self.closed && self.strayFrom != null) {
             // A stray we hold while the trade is open: return it now. Safe while
             // open because no deposit of cfg.nft can arrive while we hold it.
+            // Sent as a MARKED return, exactly like OwnershipAssigned's: the owner
+            // stays on record (returningTo) until the NFT confirms delivery
+            // (Excesses) or refuses it (bounce puts them back via keepStray).
+            // An unmarked transfer here lost the owner's record when it bounced,
+            // and the trade could then hand the NFT to the lister.
             let to: Address = self.strayFrom!!;
             self.strayFrom = null;
-            sendNftWithValue(self.cfg.nft, msg.queryId, to);
+            self.returningTo = to;
+            self.returnSeq = (self.returnSeq + 1) % 4294967296;
+            sendMarkedReturnStrict(self.cfg.nft, to, self.returnSeq);
             return;
         }
         require(self.closed && self.nftTo != null, "Nothing to deliver");

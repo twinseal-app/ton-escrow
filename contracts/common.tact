@@ -146,6 +146,14 @@ fun sendMarkedReturn(nft: Address, to: Address, seq: Int) {
     sendNftTo(nft, markedQueryId(seq), to, myAddress(), 0, SendRemainingValue | SendIgnoreErrors);
 }
 
+// The same marked return, but without SendIgnoreErrors: if the transfer cannot be
+// sent, the whole transaction fails and nothing is changed, so a return can never
+// be recorded as "in flight" (returningTo set) when no transfer actually left.
+// Used by RetryDelivery for an open trade's stray, where the caller pays the gas.
+fun sendMarkedReturnStrict(nft: Address, to: Address, seq: Int) {
+    sendNftTo(nft, markedQueryId(seq), to, myAddress(), 0, SendRemainingValue);
+}
+
 fun markedQueryId(seq: Int): Int {
     return (RETURN_TAG << 32) | seq;
 }
