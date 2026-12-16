@@ -1,5 +1,5 @@
-// The contract code of the FIRST mainnet version (v1, live Dec 2026 at registry EQB6U6...ni9W3, and the
-// testnet registry kQDfaHwu...Mbgj). Trades opened there keep running on this code until they finish, so the
+// The contract code of the FIRST mainnet version (v1, live Dec 2026 at registry EQB6U6...ni9W3; no testnet
+// registry runs it: testnet's ran an older test build). Trades opened there keep running on this code until they finish, so the
 // app must still recognise them and check their addresses. Only the code differs from the current version:
 // the stored data (registry, id, terms), the getters and every message are the same, so the current wrappers
 // read and talk to both. A test checks these against the code the live chat server and keeper pin.

@@ -139,19 +139,16 @@ export async function readState(c: Child): Promise<AnyState | null> {
 }
 
 /**
- * Version 2 only: who a finished trade still owes its item to. RetryDelivery sends it there and nowhere
- * else (an item that was delivered and later sent back without a notice is owed to nobody: only the
- * registry's owner can return it). undefined = a version 1 trade (no such record: use nftTo) or a failed read.
+ * Version 2 only: who may pull this trade's own item out with RetryDelivery right now. A finished trade
+ * sends it only to whoever it still owes it to (owedTo; an item delivered and later sent back without a
+ * notice is owed to nobody: only the registry's owner can return it). An open trade sends an item that
+ * arrived the wrong way only back to its sender (strayFrom). undefined = a version 1 trade (no such
+ * record: use nftTo). A failed read throws, so the caller shows no button rather than a wrong one.
  */
-export async function readOwedTo(st: AnyState, address: Address): Promise<Address | null | undefined> {
+export async function readPullableBy(st: AnyState, address: Address): Promise<Address | null | undefined> {
     if (registryVersion(st.s.registry) !== 2) return undefined;
-    try {
-        if (st.kind === 'sale') return await client.open(Sale.fromAddress(address)).getOwedTo();
-        if (st.kind === 'offer') return await client.open(Offer.fromAddress(address)).getOwedTo();
-        return await client.open(Deal.fromAddress(address)).getOwedTo();
-    } catch {
-        return undefined;
-    }
+    const c = st.kind === 'sale' ? client.open(Sale.fromAddress(address)) : st.kind === 'offer' ? client.open(Offer.fromAddress(address)) : client.open(Deal.fromAddress(address));
+    return st.s.closed ? await c.getOwedTo() : await c.getStrayFrom();
 }
 
 /** Version 2 only: a trade's item records, for the owner page's rescue check. null = a version 1 trade. */

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Address, fromNano, toNano } from '@ton/core';
-import { BOT_USERNAME, EXPLORER, GAS } from '../config';
-import { Verification, checkDomainNow, isOlderVersion, nftData, nftSentTo, readOwedTo, readState, ton, short, txCloseOffer, txDealClose, txDealCommit, txDealPay, txNftToChecked, txRetryDelivery, verifyItem } from '../chain';
+import { BOT_USERNAME, EXPLORER, GAS, registryVersion } from '../config';
+import { Verification, checkDomainNow, isOlderVersion, nftData, nftSentTo, readPullableBy, readState, ton, short, txCloseOffer, txDealClose, txDealCommit, txDealPay, txNftToChecked, txRetryDelivery, verifyItem } from '../chain';
 import { Item, Monogram, Send, ago, nameOf } from './common';
 import { DomainCheck, isTonDnsCollection, sellerRenewalNote } from '../tonDomains';
 import { cancelListingMsg, lockMsg } from './Sell';
@@ -36,14 +36,21 @@ export function useMyTrades(me: string, items: Item[], linked: Item | null, name
         const open = items.filter((i) => i.st.kind === 'offer' && !i.st.s.closed && nowS < Number(i.st.s.cfg.expiry) && !i.st.s.cfg.buyer.equals(meA));
         Promise.all(open.map(async (i) => ((await owner(i.st.s.cfg.nft))?.equals(meA) ? i.c.address.toString() : null)))
             .then((r) => { if (live) setOffersOnMine(r.filter((x): x is string => !!x)); });
-        const done = items.filter((i) => i.st.s.closed && i.st.s.nftTo && i.st.s.nftTo.equals(meA));
-        Promise.all(done.map(async (i) => {
+        // Items this wallet can pull out of a trade with "Deliver it to me". Version 1: a finished trade whose
+        // item went to this wallet but is still in the contract. Version 2 keeps an exact record instead
+        // (readPullableBy): a finished trade's owedTo, or, while a listing is not live yet or a deal's item not
+        // deposited yet, the wallet an item that arrived the wrong way came from (strayFrom).
+        const mine = (i: Item) => (i.st.kind === 'offer' ? [i.st.s.cfg.buyer] : i.st.kind === 'sale' ? [i.st.s.cfg.seller] : [i.st.s.cfg.seller, i.st.s.cfg.buyer]).some((a) => a.equals(meA)) || !!i.st.s.nftTo?.equals(meA);
+        const canHoldStray = (i: Item) => i.st.kind === 'sale' ? !i.st.s.active : i.st.kind === 'deal' ? !i.st.s.sellerDeposited : true;
+        const isOlderOrV1 = (i: Item) => registryVersion(i.st.s.registry) === 1;
+        const candidates = items.filter((i) => i.st.s.closed ? (isOlderOrV1(i) ? !!i.st.s.nftTo?.equals(meA) : mine(i)) : (!isOlderOrV1(i) && mine(i) && canHoldStray(i)));
+        Promise.all(candidates.map(async (i) => {
             if (!(await owner(i.st.s.cfg.nft))?.equals(i.c.address)) return null;
-            // Version 2 sends a finished trade's item only to whoever it is still owed to (an item that was
-            // delivered and then sent back without a notice is owed to nobody), so ask before offering the button.
-            const owed = await readOwedTo(i.st, i.c.address);
-            if (owed === null || (owed && !owed.equals(meA))) return null;
-            return i.c.address.toString();
+            try {
+                const who = await readPullableBy(i.st, i.c.address);
+                if (who === undefined) return i.st.s.closed && i.st.s.nftTo?.equals(meA) ? i.c.address.toString() : null;
+                return who?.equals(meA) ? i.c.address.toString() : null;
+            } catch { return null; }   // could not read the record: no button rather than one the trade refuses
         }))
             .then((r) => { if (live) setStuck(r.filter((x): x is string => !!x)); });
         // Accepted offers where someone else was the buyer: did this wallet send the item in?
@@ -75,7 +82,7 @@ export function useMyTrades(me: string, items: Item[], linked: Item | null, name
         const older = isOlderVersion(i.st);
         if (stuck.includes(k)) {
             rows.push({ key: k + 's', seg: i.st.kind === 'sale' ? 'listings' : i.st.kind === 'offer' ? 'offers' : 'deals', item: i, title: n, badge: 'Waiting for you', tone: 'amber', action: true,
-                text: `${n} is still in a finished trade. Pull it into your wallet.`,
+                text: i.st.s.closed ? `${n} is still in a finished trade. Pull it into your wallet.` : `${n} reached this ${i.st.kind === 'sale' ? 'listing' : i.st.kind === 'offer' ? 'offer' : 'deal'} the wrong way (without the usual notice), so it was not counted. Pull it back into your wallet.`,
                 actions: [<button key="d" className="btn sm" onClick={() => send({ ...txRetryDelivery(i.c.address), plain: true, action: `Yes, deliver ${n} to me`, done: `${n} is on its way to your wallet.` })}>Deliver it to me</button>] });
         }
         if (i.st.kind === 'sale') {
@@ -90,7 +97,8 @@ export function useMyTrades(me: string, items: Item[], linked: Item | null, name
                 actions: [<button key="c" className="btn sm" onClick={() => send(cancelListingMsg(i.c.address, n))}>Cancel</button>] });
             else if (!s.closed && !s.active) rows.push({ key: k, seg: 'listings', item: i, title: n, badge: 'Half done', tone: 'amber', action: true,
                 text: `Listing created at ${ton(s.price)} GRAM. Lock the item to go live.`,
-                actions: [<button key="f" className="btn sm" onClick={prep(k, () => lockMsg({ address: s.cfg.nft, name: n }, meA, i.c.address, s.price))}>Finish</button>,
+                // The item already sits here without having counted: pull it back first ("Waiting for you" above), not Finish.
+                actions: [...(stuck.includes(k) ? [] : [<button key="f" className="btn sm" onClick={prep(k, () => lockMsg({ address: s.cfg.nft, name: n }, meA, i.c.address, s.price))}>Finish</button>]),
                     <button key="c" className="ghost sm" onClick={() => send(cancelListingMsg(i.c.address, n))}>Cancel</button>] });
             else if (!s.closed) {
                 const renew = sellerRenewalNote(domains[k], now);

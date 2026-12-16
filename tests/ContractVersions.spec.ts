@@ -144,3 +144,21 @@ describe('contract versions: chat server', () => {
         expect(await sellerStillHolds(f.reads, chat, NEW)).toBe(false);
     });
 });
+
+describe('item 78 review: pull-back and rescue in the app', () => {
+    const my = readFileSync('app/src/ui/MyTrades.tsx', 'utf8');
+    const ch = readFileSync('app/src/chain.ts', 'utf8');
+    const rs = readFileSync('app/src/ui/Rescue.tsx', 'utf8');
+    it('version 2 trades offer "Deliver it to me" only to the wallet on record (owedTo closed, strayFrom open); a failed read shows no button', () => {
+        expect(ch).toContain('return st.s.closed ? await c.getOwedTo() : await c.getStrayFrom();');
+        expect(my).toContain('return who?.equals(meA) ? i.c.address.toString() : null;');
+        expect(my).toMatch(/catch \{ return null; \}\s+\/\/ could not read the record/);
+    });
+    it('a half-done listing whose item must be pulled back has no Finish button', () => {
+        expect(my).toContain("...(stuck.includes(k) ? [] : [<button key=\"f\"");
+    });
+    it('the rescue page can return another item held by the trade (allowed at any time), and the trade\'s own item only under the contract rules', () => {
+        expect(rs).toContain("res.own ? rescueRefusal(res.st, res.rec, res.here) : res.here ? null : 'The item is not in this trade contract.'");
+        expect(rs).toContain('act(txRescueStray(res.st.s.registry, res.addr, res.nft, toA!))');
+    });
+});
