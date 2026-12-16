@@ -167,9 +167,6 @@ contract Sale {
         return self.returningTo != null;
     }
 
-    // A closed contract cannot already hold cfg.nft for someone else when it
-    // receives it (nobody can send an NFT the contract owns), so the sender is
-    // the rightful recipient. Before closing, it is kept apart in strayFrom.
     // Send cfg.nft out at a close (item C, 16 Dec 2026), marked like a return: the
     // recipient is on record (returningTo) until the NFT confirms delivery (Excesses:
     // the contract then owes it to nobody) or refuses it (bounce: owedTo = recipient,
@@ -181,6 +178,9 @@ contract Sale {
         sendMarkedDelivery(self.cfg.nft, to, self.returnSeq);
     }
 
+    // A closed contract cannot already hold cfg.nft for someone else when it
+    // receives it (nobody can send an NFT the contract owns), so the sender is
+    // the rightful recipient: owedTo. Before closing, it is kept apart in strayFrom.
     fun keepStray(sender: Address) {
         if (self.closed) {
             self.owedTo = sender;
