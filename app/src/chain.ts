@@ -1,6 +1,6 @@
 import { Address, contractAddress, beginCell, Cell, fromNano, toNano, TupleBuilder } from '@ton/core';
 import { TonClient } from '@ton/ton';
-import { ENDPOINT, INDEX_API, TONCENTER_KEY, REGISTRY, GAS, registryVersion, knownCollectionKind, knownCollectionName, DEPLOY_OWNER, DEPLOY_FEE_WALLET } from './config';
+import { ENDPOINT, INDEX_API, TONCENTER_KEY, REGISTRY, GAS, registryVersion, knownCollectionKind, knownCollectionName, DEPLOY_OWNER, DEPLOY_FEE_WALLET, RETIRED_REGISTRIES } from './config';
 import { indexFetch, throttledAdapter } from './throttle';
 import { notTelegramStyle, plainLabel, stripHidden, withUnverified } from './labelText';
 import { DomainCheck, DomainStatus, domainLabel, domainTradeCheck, isTonDnsCollection } from './tonDomains';
@@ -14,7 +14,7 @@ import { storeStateInit } from '@ton/core';
 import { Sale, SaleState, storeBuy, storeCancelSale, storeChangePrice, storeNftTransfer, storeRetryDelivery } from './contracts/Marketplace_Sale';
 import { Offer, OfferState, storeCloseOffer } from './contracts/Marketplace_Offer';
 import { Deal, DealState, storeDealCommit, storeDealPay, storeDealClose } from './contracts/Marketplace_Deal';
-import { CodeInfo, Kind, Version, codeTable, rescueTargetRefusal, tradeAddress, v1Code } from './contractVersions';
+import { CodeInfo, Kind, Version, codeTable, knownContractRefusal, rescueTargetRefusal, tradeAddress, v1Code } from './contractVersions';
 export { rescueTargetRefusal } from './contractVersions';
 
 export const client = new TonClient({ endpoint: ENDPOINT, apiKey: TONCENTER_KEY || undefined, httpAdapter: throttledAdapter(!!TONCENTER_KEY) });
@@ -197,13 +197,11 @@ export function txRescueStray(registry: Address, trade: Address, nft: Address, t
 /** Why `to` can't receive a rescued item because of what it is on chain: one of our registries, or a Twinseal
  *  trade contract (the item would land in another trade as a new stray). null = neither. A failed read throws. */
 export async function destinationContractRefusal(to: Address): Promise<string | null> {
-    if (registryVersion(to) !== null) return 'That is a Twinseal registry contract.';
+    const retired = RETIRED_REGISTRIES.map((a) => Address.parse(a));
+    if (registryVersion(to) !== null || retired.some((r) => r.equals(to))) return knownContractRefusal(to, true, retired, null, {});
     const st = await client.getContractState(to);
-    if (st.state === 'active' && st.code) {
-        const codes = await knownCodes();
-        if (codes[Cell.fromBoc(st.code)[0].hash().toString('hex')]) return 'That is a Twinseal trade contract, not a wallet.';
-    }
-    return null;
+    const hash = st.state === 'active' && st.code ? Cell.fromBoc(st.code)[0].hash().toString('hex') : null;
+    return knownContractRefusal(to, false, retired, hash, hash ? await knownCodes() : {});
 }
 
 /** Read a contract that the user opened from a shared link, and check it is genuinely ours. */

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Address } from '@ton/core';
 import { EXPLORER } from '../config';
 import { AnyState, ItemRecord, TxMessage, destinationContractRefusal, nftData, readItemRecord, readVerified, rescueRefusal, rescueTargetRefusal, txRescueStray } from '../chain';
@@ -62,8 +62,18 @@ export function RescueSection({ act, canAct }: { act: (m: TxMessage) => void; ca
     // The last 6 characters of the destination, typed by hand from the proof (either form): a wrong or swapped
     // address is caught before signing.
     const typed = confirm.trim();
+    // What the destination is on chain, checked as soon as it is typed (prepare checks it again): one of our
+    // registries or trade contracts is refused before the button is offered (8-AI review of item 78, round 2).
+    const [dest, setDest] = useState<{ to: string; bad: string | null } | null>(null);
+    useEffect(() => {
+        if (!full) return;
+        let live = true;
+        destinationContractRefusal(Address.parse(full)).then((bad) => { if (live) setDest({ to: full, bad }); }, () => { /* unknown: prepare checks again */ });
+        return () => { live = false; };
+    }, [full]);
+    const destBad = dest && dest.to === full ? dest.bad : null;
     const confirmed = !!full && typed.length === 6 && (typed === full.slice(-6) || typed === plain.slice(-6));
-    const ready = !!res && !!res.rec && !refusal && !!toA && !target && confirmed;
+    const ready = !!res && !!res.rec && !refusal && !!toA && !target && !destBad && confirmed;
     const prepare = async () => {
         if (!res || !toA || !ready) return;
         const n = ++seq.current;
@@ -81,6 +91,8 @@ export function RescueSection({ act, canAct }: { act: (m: TxMessage) => void; ca
             if (n !== seq.current) return;
             if (bad) return setErr(bad);
             act(txRescueStray(again.st.s.registry, again.addr, again.nft, toA));
+            // The same order is not offered twice by accident: preparing again needs the check typed again.
+            setConfirm('');
         } catch (e) { if (n === seq.current) setErr(e instanceof Error && e.message ? e.message : "Couldn't read the trade just now. Try again in a minute."); }
         finally { if (n === seq.current) setBusy(false); }
     };
@@ -108,8 +120,8 @@ export function RescueSection({ act, canAct }: { act: (m: TxMessage) => void; ca
             {res && res.rec && !refusal && <>
                 <input placeholder="Send the item to (wallet address)" value={to} disabled={busy} onChange={(e) => { setTo(e.target.value); setConfirm(''); }} />
                 {to && !toA && <div className="warnc small">That is not a valid address.</div>}
-                {target && <div className="warnc small">{target}</div>}
-                {toA && !target && <>
+                {(target ?? destBad) && <div className="warnc small">{target ?? destBad}</div>}
+                {toA && !target && !destBad && <>
                     <div className="small">The item will go to: <code className="addr">{full}</code></div>
                     <div className="muted small">Same address as wallets often show it: <code className="addr">{plain}</code></div>
                     <div className="muted small">To confirm, type the last 6 characters of that address, copied from the proof:</div>

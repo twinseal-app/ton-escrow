@@ -16,7 +16,7 @@ export type Version = 1 | 2;
  * someone could deploy the identical v1 registry state at this same address and make "version 1" trades that
  * a testnet keeper or chat server would accept. Testnet only, test coins only; acceptance there is no security
  * guarantee. The chat server runs on mainnet only (chat-server/wrangler.toml TON_NETWORK = "mainnet"), and the
- * app's own list (app/src/contractVersions.ts) is used on mainnet only. */
+ * app's own list (V1_REGISTRY_LIST in app/src/config.ts) is empty off mainnet. */
 export const V1_REGISTRIES: Address[] = ['EQB6U6IYcHaIbNFuFxgKVf2DTDhl-bEpk9akSyo69K0ni9W3'].map((a) => Address.parse(a));
 
 export const V1_HEX: Record<Kind, string> = {

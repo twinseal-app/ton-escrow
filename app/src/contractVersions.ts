@@ -49,6 +49,18 @@ export function codeTable(entries: [string, CodeInfo][]): Record<string, CodeInf
 
 /** Why `to` can't receive a rescued item, or null: the zero address, the trade, its registry or the item itself
  *  (each would lock the item away for good). */
+/**
+ * What a rescue destination is on chain, as far as Twinseal knows it: one of our registries (current, v1 or
+ * retired) or a genuine Twinseal trade contract is refused, because the item would be stuck there again
+ * (8-AI review of item 78, rounds 1-2). `codeHash` is the destination's code hash when it is an active
+ * contract, else null. Any other contract is NOT recognised here: the proof and the typed check cover that.
+ */
+export function knownContractRefusal(to: Address, isOurRegistry: boolean, retired: Address[], codeHash: string | null, tradeCodes: Record<string, unknown>): string | null {
+    if (isOurRegistry || retired.some((r) => r.equals(to))) return 'That is a Twinseal registry contract.';
+    if (codeHash && tradeCodes[codeHash]) return 'That is a Twinseal trade contract, not a wallet.';
+    return null;
+}
+
 export function rescueTargetRefusal(registry: Address, trade: Address, nft: Address, to: Address): string | null {
     if (to.workChain !== 0) return 'That address is not on the main workchain: wallets are on workchain 0.';
     if (to.hash.every((b) => b === 0)) return 'That is the zero address: the item would be lost.';

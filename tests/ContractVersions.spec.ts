@@ -176,7 +176,12 @@ describe('item 78 review: pull-back and rescue in the app', () => {
         // Nothing the order is built from can be edited while it is being prepared.
         expect(rs).toContain('value={to} disabled={busy}');
         expect(rs).toContain('value={confirm} disabled={busy}');
-        expect(ch).toContain("if (codes[Cell.fromBoc(st.code)[0].hash().toString('hex')]) return 'That is a Twinseal trade contract, not a wallet.';");
+        expect(ch).toContain("return knownContractRefusal(to, false, retired, hash, hash ? await knownCodes() : {});");
+        expect(ch).toContain("if (registryVersion(to) !== null || retired.some((r) => r.equals(to))) return knownContractRefusal(to, true, retired, null, {});");
+        // Checked as soon as it is typed too, and the same order is not offered twice by accident (round 2).
+        expect(rs).toContain('const ready = !!res && !!res.rec && !refusal && !!toA && !target && !destBad && confirmed;');
+        expect(rs).toContain("destinationContractRefusal(Address.parse(full)).then((bad) => { if (live) setDest({ to: full, bad }); }");
+        expect(rs).toMatch(/act\(txRescueStray\(again\.st\.s\.registry, again\.addr, again\.nft, toA\)\);\n[^\n]*\n\s+setConfirm\(''\);/);
         expect(rs).not.toContain('ask Claude');
         expect(ch).toContain("if (registryVersion(registry) !== 2) throw new Error('Only a trade of the current contract version can be rescued here.');");
     });
@@ -194,7 +199,7 @@ describe('item 78 review: pull-back and rescue in the app', () => {
 });
 
 describe('item 78 review: version table and rescue destinations', () => {
-    const { codeTable, rescueTargetRefusal } = require('../app/src/contractVersions');
+    const { codeTable, knownContractRefusal, rescueTargetRefusal } = require('../app/src/contractVersions');
     const Z = new Address(0, Buffer.alloc(32));
     it('the six code hashes (three kinds, two versions) are all different, and a shared hash refuses to build', async () => {
         const kinds = ['sale', 'offer', 'deal'] as const;
@@ -220,5 +225,22 @@ describe('item 78 review: version table and rescue destinations', () => {
         expect(rescueTargetRefusal(reg, trade, nft, reg)).toMatch(/registry/);
         expect(rescueTargetRefusal(reg, trade, nft, nft)).toMatch(/item itself/);
         expect(rescueTargetRefusal(reg, trade, nft, new Address(-1, Buffer.alloc(32, 7)))).toMatch(/workchain 0/);
+    });
+    it('a rescue never goes to one of our registries (current, v1 or retired) or a genuine trade contract', () => {
+        const to = a(8), retired = [a(9)], codes = { abc: { kind: 'sale', ver: 2 } };
+        expect(knownContractRefusal(to, true, [], null, {})).toMatch(/registry/);                 // current or v1 registry
+        expect(knownContractRefusal(a(9), false, retired, null, {})).toMatch(/registry/);         // a retired registry
+        expect(knownContractRefusal(to, false, retired, 'abc', codes)).toMatch(/trade contract/);   // one of the six trade codes
+        expect(knownContractRefusal(to, false, retired, 'def', codes)).toBeNull();                 // some other contract: proof covers it
+        expect(knownContractRefusal(to, false, retired, null, codes)).toBeNull();                  // not active (a wallet not yet used)
+        const cfg = readFileSync('app/src/config.ts', 'utf8');
+        expect(cfg).toContain("? ['EQDgx_VvK8KsGBJ3w3safD1H8DPZp-uwK7gHbEanMwoW2_mR', ...LEGACY_REGISTRIES.map((r) => r.toString())] : [];");
+        expect(readFileSync('scripts/contractVersions.ts', 'utf8')).toContain('(V1_REGISTRY_LIST in app/src/config.ts)');
+    });
+    it('the older-registry sweep never runs the current registry a second time', () => {
+        const y = readFileSync('.github/workflows/keeper.yml', 'utf8');
+        expect(y).toContain("same = !!cur && Address.parse(a).equals(cur)");
+        expect(y).toContain("::error::the current registry is also listed under retired: remove it from retired");
+        expect(y).toMatch(/console\.log\(a\) \}"\) \|\| fail=1/);
     });
 });

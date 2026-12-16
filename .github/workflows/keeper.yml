@@ -120,8 +120,10 @@ jobs:
           TONCENTER_KEY: ${{ matrix.network == 'mainnet' && secrets.TONCENTER_KEY_MAINNET || matrix.network == 'testnet' && secrets.TONCENTER_KEY || '' }}
         run: |
           [ -f "config/registry.$NETWORK.json" ] || exit 0
-          list=$(node -e "const r=require('./config/registry.$NETWORK.json').retired; if (r !== undefined && !Array.isArray(r)) { console.error('retired must be a list'); process.exit(1) } console.log((r||[]).join('\\n'))")
+          # The registry the main step already runs is never swept a second time, even if it is also listed under
+          # "retired" (that would double its keeper work); such an entry turns the run red so it gets removed.
           fail=0
+          list=$(node -e "const { Address } = require('@ton/core'); const c = require('./config/registry.$NETWORK.json'); const r = c.retired; if (r !== undefined && !Array.isArray(r)) { console.error('retired must be a list'); process.exit(1) } let cur = null; try { cur = c.registry ? Address.parse(c.registry) : null } catch {} for (const a of r || []) { let same = false; try { same = !!cur && Address.parse(a).equals(cur) } catch {} if (same) { console.error('::error::the current registry is also listed under retired: remove it from retired'); process.exitCode = 3; continue } console.log(a) }") || fail=1
           while IFS= read -r old; do
             [ -n "$old" ] || continue
             if ! printf '%s' "$old" | grep -qE '^([A-Za-z0-9_-]{48}|-?[0-9]+:[0-9a-fA-F]{64})$'; then
