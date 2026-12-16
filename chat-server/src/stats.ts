@@ -69,8 +69,8 @@ export async function statsRun(d: RunDeps, t: number): Promise<{ counted: number
         await d.db.batch([
             d.db.prepare('DELETE FROM trade_stats'),
             d.db.prepare('DELETE FROM stats_queue'),
-            d.db.prepare("DELETE FROM meta WHERE key = 'stats_done' OR key LIKE 'stats_cursor:%'"),
-            putMeta(d.db, 'stats_cursor', 'start'),
+            // Every registry's cursor goes (a missing cursor means "start from the newest").
+            d.db.prepare("DELETE FROM meta WHERE key = 'stats_done' OR key LIKE 'stats_cursor%'"),
             putMeta(d.db, 'stats_key', key),
         ]);
     }
@@ -79,10 +79,12 @@ export async function statsRun(d: RunDeps, t: number): Promise<{ counted: number
 
     // 1. Page through the history (one page a run): the configured registry first, then any older (contract
     //    version 1) registry, whose completed trades still count after the switch. An older registry's
-    //    cursor starts at 'start' when missing; counting is one row per trade, so a re-read never counts twice.
+    //    Each registry has its own cursor, named by its address, so a switch of the configured registry never
+    //    reuses the other one's place in history (8-AI review of item 78). A missing cursor starts at 'start';
+    //    counting is one row per trade, so a re-read never counts twice and the public total stays up meanwhile.
     const regs = allRegistries(d.registry);
-    const cursorKey = (i: number) => (i === 0 ? 'stats_cursor' : `stats_cursor:${regs[i].toRawString()}`);
-    const cursors = await Promise.all(regs.map(async (_, i) => (await getMeta(d.db, cursorKey(i))) ?? (i === 0 ? null : 'start')));
+    const cursorKey = (i: number) => `stats_cursor:${regs[i].toRawString()}`;
+    const cursors = await Promise.all(regs.map(async (_, i) => (await getMeta(d.db, cursorKey(i))) ?? 'start'));
     const at = cursors.findIndex((c) => c !== null && c !== 'done');
     const cur = at >= 0 ? cursors[at] : null;
     const queued = (await d.db.prepare('SELECT COUNT(*) AS n FROM stats_queue').first<{ n: number }>())?.n ?? 0;

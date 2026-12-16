@@ -205,8 +205,11 @@ type Verdict = { ok: true; nft: string; kind: number; label: string | null; pric
 export async function checkListing(reads: ChainReads & Partial<ListingReads>, sale: Address, registry: Address, collections: Address[]): Promise<Verdict> {
     const st = await reads.saleState(sale);
     if (!st) return { ok: false, wait: true };       // not readable as a listing yet
-    if (!st.deployed || st.closed || !st.registry.equals(registry)) return { ok: false, wait: false };
-    if (!(await tradeAddress('sale', registryVersion(registry, registry)!, st.registry, st.id, st.cfg)).equals(sale)) return { ok: false, wait: false };
+    // The configured registry, or an older one: a listing noted before the switch and made live after it still
+    // gets its alert (8-AI review of item 78). Its address must be the one its registry derives in its code version.
+    const ver = registryVersion(st.registry, registry);
+    if (!st.deployed || st.closed || !ver) return { ok: false, wait: false };
+    if (!(await tradeAddress('sale', ver, st.registry, st.id, st.cfg)).equals(sale)) return { ok: false, wait: false };
     if (!st.active) return { ok: false, wait: true };  // the seller has not sent the item in yet
     const collection = st.cfg.collection;
     if (!collections.some((c) => c.equals(collection))) return { ok: false, wait: false };

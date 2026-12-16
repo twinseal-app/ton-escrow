@@ -34,6 +34,13 @@ export const PINNED_CODE_HASHES: Record<Version, { offer: string; deal: string }
 };
 // The code version this keeper's registry deploys (a version 1 registry is still swept after the switch).
 const version: Version = registryVersion(registry, registry)!;
+// A sweep of an older registry (keeper.yml "Sweep older registries") only for a known version 1 registry: any
+// other address in the "retired" list would be read as current code and find nothing (8-AI review of item 78).
+if (process.env.OLDER_SWEEP === '1' && version !== 1) {
+    const m = `${registry.toString()} is listed as an older registry but is not a known version 1 registry. Remove it from "retired".`;
+    console.log(process.env.GITHUB_ACTIONS ? `::error::${ghText(m)}` : m);
+    process.exit(1);
+}
 async function codeHashes(ver: Version) {
     if (ver === 1) return { offer: v1Hash('offer'), deal: v1Hash('deal') };
     const offer = await Offer.fromInit(Z, 0n, { $$type: 'OfferConfig', buyer: Z, nft: Z, collection: Z, price: 0n, feeBps: 0n, royaltyBps: 0n, royaltyAddr: Z, feeWallet: Z, expiry: 0n });

@@ -35,7 +35,9 @@ describe('contract versions: the recorded version 1 code', () => {
     it('the keeper also sweeps every retired registry, each with its own saved state', () => {
         const y = readFileSync('.github/workflows/keeper.yml', 'utf8');
         expect(y).toContain('- name: Sweep older registries');
-        expect(y).toMatch(/REGISTRY="\$old" STATE_FILE="keeper-state-old\$n\.json"/);
+        expect(y).toMatch(/REGISTRY="\$old" STATE_FILE="keeper-state-old-\$id\.json"/);
+        expect(y).toContain("OLDER_SWEEP: '1'");
+        expect(readFileSync('scripts/keeper.ts', 'utf8')).toContain("if (process.env.OLDER_SWEEP === '1' && version !== 1) {");
         expect(y.match(/path: keeper-state\*\.json/g)?.length).toBe(2);
         expect(y).toContain("hashFiles('keeper-state*.json')");
     });

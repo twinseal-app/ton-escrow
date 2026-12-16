@@ -114,20 +114,23 @@ jobs:
         if: always() && steps.check.outputs.ready == 'true'
         env:
           RUN_ONCE: '1'
+          OLDER_SWEEP: '1'
           NODE_OPTIONS: ''
           KEEPER_MNEMONIC: ${{ matrix.network == 'mainnet' && secrets.KEEPER_MNEMONIC_MAINNET || matrix.network == 'testnet' && secrets.KEEPER_MNEMONIC || '' }}
           TONCENTER_KEY: ${{ matrix.network == 'mainnet' && secrets.TONCENTER_KEY_MAINNET || matrix.network == 'testnet' && secrets.TONCENTER_KEY || '' }}
         run: |
           [ -f "config/registry.$NETWORK.json" ] || exit 0
           list=$(node -e "const r=require('./config/registry.$NETWORK.json').retired; if (r !== undefined && !Array.isArray(r)) { console.error('retired must be a list'); process.exit(1) } console.log((r||[]).join('\\n'))")
-          fail=0; n=0
+          fail=0
           while IFS= read -r old; do
             [ -n "$old" ] || continue
             if ! printf '%s' "$old" | grep -qE '^([A-Za-z0-9_-]{48}|-?[0-9]+:[0-9a-fA-F]{64})$'; then
               echo "::error::a retired registry in config/registry.$NETWORK.json is not a valid TON address"; fail=1; continue
             fi
-            n=$((n+1)); echo "Sweeping older registry $old"
-            REGISTRY="$old" STATE_FILE="keeper-state-old$n.json" ./node_modules/.bin/ts-node scripts/keeper.ts || fail=1
+            # The state file is named after the registry, not its place in the list: a reordered list must never
+            # hand one registry's saved progress to another (8-AI review of item 78).
+            id=$(printf '%s' "$old" | sha256sum | cut -c1-16); echo "Sweeping older registry $old"
+            REGISTRY="$old" STATE_FILE="keeper-state-old-$id.json" ./node_modules/.bin/ts-node scripts/keeper.ts || fail=1
           done <<< "$list"
           exit $fail
       - name: Save keeper state
