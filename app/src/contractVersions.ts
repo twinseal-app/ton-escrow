@@ -34,3 +34,25 @@ export async function tradeInit(kind: Kind, ver: Version, registry: Address, id:
 export async function tradeAddress(kind: Kind, ver: Version, registry: Address, id: bigint, cfg: SaleConfig | OfferConfig | DealConfig): Promise<Address> {
     return contractAddress(0, await tradeInit(kind, ver, registry, id, cfg));
 }
+
+export type CodeInfo = { kind: Kind; ver: Version };
+/** The code-hash table. Two entries with the same hash (a contract kind whose code did not change between
+ *  versions) would silently overwrite each other, so that refuses to build at all (8-AI review of item 78). */
+export function codeTable(entries: [string, CodeInfo][]): Record<string, CodeInfo> {
+    const out: Record<string, CodeInfo> = {};
+    for (const [hash, info] of entries) {
+        if (out[hash]) throw new Error('Two contract versions share one code hash: the version table is ambiguous.');
+        out[hash] = info;
+    }
+    return out;
+}
+
+/** Why `to` can't receive a rescued item, or null: the zero address, the trade, its registry or the item itself
+ *  (each would lock the item away for good). */
+export function rescueTargetRefusal(registry: Address, trade: Address, nft: Address, to: Address): string | null {
+    if (to.hash.every((b) => b === 0)) return 'That is the zero address: the item would be lost.';
+    if (to.equals(trade)) return 'That is the trade contract itself.';
+    if (to.equals(registry)) return 'That is the registry contract.';
+    if (to.equals(nft)) return 'That is the item itself.';
+    return null;
+}

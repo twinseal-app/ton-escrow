@@ -1,9 +1,27 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Address } from '@ton/core';
 import { EXPLORER } from '../config';
-import { AnyState, ItemRecord, TxMessage, nftData, readItemRecord, readVerified, rescueRefusal, txRescueStray } from '../chain';
+import { AnyState, ItemRecord, TxMessage, nftData, readItemRecord, readVerified, rescueRefusal, rescueTargetRefusal, txRescueStray } from '../chain';
 
 const parse = (t: string) => { try { return Address.parse(t.trim()); } catch { return null; } };
+
+type Checked = { st: AnyState; addr: Address; nft: Address; own: boolean; rec: ItemRecord | null; here: boolean };
+
+/** Reads the trade and the item now. null = not a genuine Twinseal trade. */
+async function readNow(tA: Address, iA: Address | null): Promise<Checked | null> {
+    const st = await readVerified(tA);
+    if (!st) return null;
+    const nft = iA ?? st.s.cfg.nft;
+    const [rec, nd] = await Promise.all([readItemRecord(st, tA), nftData(nft)]);
+    return { st, addr: tA, nft, own: nft.equals(st.s.cfg.nft), rec, here: !!nd && nd.owner.equals(tA) };
+}
+
+/** Why the trade would refuse right now, or null if it would accept. */
+function refusalOf(res: Checked): string | null {
+    if (!res.rec) return null;
+    // Any other item was never part of the trade: the contract lets the owner return it at any time.
+    return res.own ? rescueRefusal(res.st, res.rec, res.here) : res.here ? null : 'The item is not in this trade contract.';
+}
 
 /**
  * Owner page: return an item that is stuck in a trade contract with nobody on record (it was sent there
@@ -15,48 +33,79 @@ export function RescueSection({ act, canAct }: { act: (m: TxMessage) => void; ca
     const [trade, setTrade] = useState('');
     const [to, setTo] = useState('');
     const [item, setItem] = useState('');
+    const [confirm, setConfirm] = useState('');
     const [busy, setBusy] = useState(false);
-    const [res, setRes] = useState<{ st: AnyState; addr: Address; nft: Address; own: boolean; rec: ItemRecord | null; here: boolean } | null>(null);
+    const [res, setRes] = useState<Checked | null>(null);
     const [err, setErr] = useState('');
+    // Each check has a number: an answer for an earlier input never lands after the input changed (8-AI review of item 78).
+    const seq = useRef(0);
     const tA = parse(trade), toA = parse(to), iA = item.trim() ? parse(item) : null;
+    const reset = () => { seq.current++; setRes(null); setErr(''); setTo(''); setConfirm(''); };
     const check = async () => {
+        const n = ++seq.current;
         setErr(''); setRes(null);
         if (!tA) return setErr('Enter the trade contract address.');
         if (item.trim() && !iA) return setErr('The item address is not valid. Leave it empty for the trade\'s own item.');
         setBusy(true);
         try {
-            const st = await readVerified(tA);
-            if (!st) return setErr('This is not a genuine Twinseal trade contract.');
-            const nft = iA ?? st.s.cfg.nft;
-            const [rec, nd] = await Promise.all([readItemRecord(st, tA), nftData(nft)]);
-            setRes({ st, addr: tA, nft, own: nft.equals(st.s.cfg.nft), rec, here: !!nd && nd.owner.equals(tA) });
-        } catch { setErr("Couldn't read the trade just now. Try again in a minute."); } finally { setBusy(false); }
+            const r = await readNow(tA, iA);
+            if (n !== seq.current) return;
+            if (!r) return setErr('This is not a genuine Twinseal trade contract.');
+            setRes(r);
+        } catch { if (n === seq.current) setErr("Couldn't read the trade just now. Try again in a minute."); } finally { if (n === seq.current) setBusy(false); }
     };
-    // Any other item was never part of the trade: the contract lets the owner return it at any time.
-    const refusal = res && res.rec ? (res.own ? rescueRefusal(res.st, res.rec, res.here) : res.here ? null : 'The item is not in this trade contract.') : null;
-    const ready = !!res && !!res.rec && !refusal && !!toA;
+    const refusal = res ? refusalOf(res) : null;
+    const target = res && toA ? rescueTargetRefusal(res.st.s.registry, res.addr, res.nft, toA) : null;
+    const full = toA ? toA.toString() : '';
+    // The last 6 characters of the destination, typed by hand: a wrong or swapped address is caught before signing.
+    const confirmed = !!full && confirm.trim() === full.slice(-6);
+    const ready = !!res && !!res.rec && !refusal && !!toA && !target && confirmed;
+    const prepare = async () => {
+        if (!res || !toA || !ready) return;
+        const n = ++seq.current;
+        setBusy(true); setErr('');
+        try {
+            // Read again right before preparing: a multisig order takes time, and the trade may have changed since the check.
+            const again = await readNow(res.addr, res.own ? null : res.nft);
+            if (n !== seq.current) return;
+            if (!again || !again.rec) return setErr('The trade could not be confirmed again. Check it once more.');
+            const why = refusalOf(again);
+            setRes(again);
+            if (why) return setErr(`The trade changed since the check and would now refuse: ${why}`);
+            act(txRescueStray(again.st.s.registry, again.addr, again.nft, toA));
+        } catch (e) { if (n === seq.current) setErr(e instanceof Error && e.message ? e.message : "Couldn't read the trade just now. Try again in a minute."); }
+        finally { if (n === seq.current) setBusy(false); }
+    };
+    const kind = res ? (res.st.kind === 'sale' ? 'Listing' : res.st.kind === 'offer' ? 'Offer' : 'Private deal') : '';
     return (
         <>
             <h3>5. Return a stuck item (rescue)</h3>
             <p className="muted small">Only for an item that sits in a trade contract with nobody on record: sent there without a notice,
                 or sent back after its trade finished. Before sending it anywhere, get proof from the person asking: the transfer
                 that put it there, from their wallet, on Tonviewer. The order goes through the registry, which logs it on-chain.</p>
-            <input placeholder="Trade contract address" value={trade} onChange={(e) => { setTrade(e.target.value); setRes(null); }} />
-            <input placeholder="Item address (leave empty for the trade's own item)" value={item} onChange={(e) => { setItem(e.target.value); setRes(null); }} />
+            <input placeholder="Trade contract address" value={trade} onChange={(e) => { setTrade(e.target.value); reset(); }} />
+            <input placeholder="Item address (leave empty for the trade's own item)" value={item} onChange={(e) => { setItem(e.target.value); reset(); }} />
             <button className="ghost" disabled={busy || !tA} onClick={check}>{busy ? 'Checking…' : 'Check this trade'}</button>
             {err && <div className="warnc small">{err}</div>}
             {res && <div className="card small stack">
-                <div>{res.st.kind === 'sale' ? 'Listing' : res.st.kind === 'offer' ? 'Offer' : 'Private deal'} · {res.own ? 'its own item' : 'another item (not part of this trade)'} <code className="addr">{res.nft.toString()}</code></div>
-                <a href={`${EXPLORER}/${res.nft.toString()}`} target="_blank" rel="noreferrer">See the item's history on Tonviewer</a>
-                {!res.rec ? <div className="warnc">This trade is on the older contract version. Its rescue rules differ: ask Claude to prepare this one by hand.</div>
+                <div>{kind} · {res.own ? 'its own item' : 'another item (not part of this trade)'} <code className="addr">{res.nft.toString()}</code></div>
+                <div className="muted">{res.st.kind === 'offer' ? 'Buyer' : 'Seller'}: <code className="addr">{(res.st.kind === 'offer' ? res.st.s.cfg.buyer : res.st.s.cfg.seller).toString()}</code>
+                    {res.st.kind === 'deal' && <> · Buyer: <code className="addr">{res.st.s.cfg.buyer.toString()}</code></>}
+                    {' '}· {res.st.s.closed ? 'finished' : 'open'}</div>
+                <a href={`${EXPLORER}/${res.nft.toString()}`} target="_blank" rel="noreferrer">See who sent the item, on Tonviewer</a>
+                {!res.rec ? <div className="warnc">This trade is on the older contract version, which has no rescue order. Nothing can be sent from this page for it.</div>
                     : refusal ? <div className="warnc">The trade would refuse a rescue: {refusal}</div>
                     : <div className="note">The trade would accept a rescue of this item.</div>}
             </div>}
             {res && res.rec && !refusal && <>
-                <input placeholder="Send the item to (wallet address)" value={to} onChange={(e) => setTo(e.target.value)} />
+                <input placeholder="Send the item to (wallet address)" value={to} onChange={(e) => { setTo(e.target.value); setConfirm(''); }} />
                 {to && !toA && <div className="warnc small">That is not a valid address.</div>}
-                <button disabled={!canAct || !ready} onClick={() => ready && act(txRescueStray(res.st.s.registry, res.addr, res.nft, toA!))}>
-                    Prepare: send the item to {toA ? toA.toString().slice(0, 8) + '…' : '…'}</button>
+                {target && <div className="warnc small">{target}</div>}
+                {toA && !target && <>
+                    <div className="small">The item will go to: <code className="addr">{full}</code></div>
+                    <input placeholder="Type the last 6 characters of that address to confirm" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+                </>}
+                <button disabled={!canAct || !ready || busy} onClick={prepare}>{busy ? 'Checking again…' : 'Check again and prepare the rescue order'}</button>
             </>}
         </>
     );

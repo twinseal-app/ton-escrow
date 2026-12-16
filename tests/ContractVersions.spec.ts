@@ -150,7 +150,10 @@ describe('item 78 review: pull-back and rescue in the app', () => {
     const ch = readFileSync('app/src/chain.ts', 'utf8');
     const rs = readFileSync('app/src/ui/Rescue.tsx', 'utf8');
     it('version 2 trades offer "Deliver it to me" only to the wallet on record (owedTo closed, strayFrom open); a failed read shows no button', () => {
-        expect(ch).toContain('return st.s.closed ? await c.getOwedTo() : await c.getStrayFrom();');
+        expect(ch).toContain('return s.s.closed ? await c.getOwedTo() : await c.getStrayFrom();');
+        // Fresh state, a return on its way shows no button, and an unknown registry never falls back to the v1 rule.
+        expect(ch).toContain('if (returning) return null;');
+        expect(ch).toContain("if (ver !== 2) throw new Error('Not a trade of one of our registries.');");
         expect(my).toContain('return who?.equals(meA) ? i.c.address.toString() : null;');
         expect(my).toMatch(/catch \{ return null; \}\s+\/\/ could not read the record/);
     });
@@ -159,6 +162,49 @@ describe('item 78 review: pull-back and rescue in the app', () => {
     });
     it('the rescue page can return another item held by the trade (allowed at any time), and the trade\'s own item only under the contract rules', () => {
         expect(rs).toContain("res.own ? rescueRefusal(res.st, res.rec, res.here) : res.here ? null : 'The item is not in this trade contract.'");
-        expect(rs).toContain('act(txRescueStray(res.st.s.registry, res.addr, res.nft, toA!))');
+        expect(rs).toContain('act(txRescueStray(again.st.s.registry, again.addr, again.nft, toA));');
+    });
+    it('the rescue page checks again right before preparing, drops answers for an old input, and needs the destination confirmed by hand', () => {
+        expect(rs).toContain('const again = await readNow(res.addr, res.own ? null : res.nft);');
+        expect(rs).toContain('if (n !== seq.current) return;');
+        expect(rs).toContain("const confirmed = !!full && confirm.trim() === full.slice(-6);");
+        expect(rs).not.toContain('ask Claude');
+        expect(ch).toContain("if (registryVersion(registry) !== 2) throw new Error('Only a trade of the current contract version can be rescued here.');");
+    });
+    it('a wallet that sent an item to a trade it is not part of still finds its "Deliver it to me" button', () => {
+        expect(my).toContain("const mineOrSent = (i: Item) => mine(i) || sent.has(i.c.address.toRawString());");
+    });
+    it('one older registry that fails to read does not stop the market, and holds back only its own scan point', () => {
+        const app = readFileSync('app/src/App.tsx', 'utf8');
+        expect(app).toContain('.catch(() => ({ children: [] as Child[], newestLt: prev.lt, gaps: prev.gaps, complete: false }));');
+        expect(app).toContain("if (!missedRegs.has('current')) { newestLt.current = scan.newestLt; scanGaps.current = scan.gaps; }");
+        // The saved copy is read with the version its registry deploys, never a default.
+        expect(readFileSync('app/src/marketCache.ts', 'utf8')).not.toMatch(/ver: Version = 2/);
+        expect(app).toContain('const snap = ver ? await decodeSnapshot(text, NETWORK, REGISTRY, ver) : null;');
+    });
+});
+
+describe('item 78 review: version table and rescue destinations', () => {
+    const { codeTable, rescueTargetRefusal } = require('../app/src/contractVersions');
+    const Z = new Address(0, Buffer.alloc(32));
+    it('the six code hashes (three kinds, two versions) are all different, and a shared hash refuses to build', async () => {
+        const kinds = ['sale', 'offer', 'deal'] as const;
+        const hashes = [
+            (await Sale.fromInit(Z, 0n, { $$type: 'SaleConfig', seller: Z, nft: Z, collection: Z, price: 0n, feeBps: 0n, royaltyBps: 0n, royaltyAddr: Z, feeWallet: Z, maxPrice: 0n })).init!.code.hash().toString('hex'),
+            (await Offer.fromInit(Z, 0n, { $$type: 'OfferConfig', buyer: Z, nft: Z, collection: Z, price: 0n, feeBps: 0n, royaltyBps: 0n, royaltyAddr: Z, feeWallet: Z, expiry: 0n })).init!.code.hash().toString('hex'),
+            (await Deal.fromInit(Z, 0n, { $$type: 'DealConfig', seller: Z, buyer: Z, nft: Z, collection: Z, price: 0n, fee: 0n, royaltyBps: 0n, royaltyAddr: Z, feeWallet: Z, expiry: 0n })).init!.code.hash().toString('hex'),
+            ...kinds.map((k) => v1Hash(k)),
+        ];
+        expect(new Set(hashes).size).toBe(6);
+        expect(() => codeTable(hashes.map((h, i) => [h, { kind: kinds[i % 3], ver: i < 3 ? 2 : 1 }]))).not.toThrow();
+        expect(() => codeTable([[hashes[0], { kind: 'sale', ver: 2 }], [hashes[0], { kind: 'sale', ver: 1 }]])).toThrow('share one code hash');
+    });
+    it('a rescue never goes to the zero address, the trade, the registry or the item itself', () => {
+        const reg = a(1), trade = a(2), nft = a(3), ok = a(4);
+        expect(rescueTargetRefusal(reg, trade, nft, ok)).toBeNull();
+        expect(rescueTargetRefusal(reg, trade, nft, Z)).toMatch(/zero address/);
+        expect(rescueTargetRefusal(reg, trade, nft, trade)).toMatch(/trade contract/);
+        expect(rescueTargetRefusal(reg, trade, nft, reg)).toMatch(/registry/);
+        expect(rescueTargetRefusal(reg, trade, nft, nft)).toMatch(/item itself/);
     });
 });

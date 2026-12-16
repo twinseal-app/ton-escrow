@@ -414,11 +414,20 @@ function Main() {
         try {
             // 1. Only registry transactions newer than the last scan (all of them on a first visit).
             const scan = await scanRegistry(40, newestLt.current, scanGaps.current);
+            // An older registry that can't be read now must not stop the current market from loading: it is
+            // marked "still reading" and tried again on the next refresh (8-AI review of item 78).
             const older = await Promise.all(LEGACY_REGISTRIES.map(async (r) => {
                 const prev = legacyScan.current.get(r.toRawString()) ?? { lt: null, gaps: [] };
-                return { r, res: await scanRegistry(20, prev.lt, prev.gaps, r) };
+                const res = await scanRegistry(20, prev.lt, prev.gaps, r)
+                    .catch(() => ({ children: [] as Child[], newestLt: prev.lt, gaps: prev.gaps, complete: false }));
+                return { r, res };
             }));
             const found = [...scan.children, ...older.flatMap((o) => o.res.children)];
+            // Which registry each new trade came from: a trade that can't be read holds back only its own registry's scan point.
+            const fromReg = new Map<string, string>();
+            for (const c of scan.children) fromReg.set(c.address.toRawString(), 'current');
+            for (const o of older) for (const c of o.res.children) fromReg.set(c.address.toRawString(), o.r.toRawString());
+            const missedRegs = new Set<string>();
             const fresh = found.filter((c) => !known.current.has(c.address.toRawString()));
             const open = [...known.current.values()].filter((i) => !i.st.s.closed).map((i) => i.c);
             // 2. Read every new and every open trade live. These decide what can be bought.
@@ -435,7 +444,7 @@ function Main() {
                     const gone = old && await isDeployed(c.address).then((d) => !d, () => false);
                     const n = gone ? (absent.current.get(k) ?? 0) + 1 : 0;
                     absent.current.set(k, n);
-                    if (n < 3) missed = true;
+                    if (n < 3) { missed = true; missedRegs.add(fromReg.get(k) ?? 'current'); }
                 }
                 return st ? { c, st } as Item : null;
             }));
@@ -443,10 +452,8 @@ function Main() {
             for (const x of live) if (x) { known.current.set(x.c.address.toRawString(), x); liveSet.add(x.c.address.toRawString()); }
             // Save the scan point (and any older stretch still to read) only when every trade found
             // could be read; otherwise the next Refresh scans the same stretch again.
-            if (!missed) {
-                newestLt.current = scan.newestLt; scanGaps.current = scan.gaps;
-                for (const o of older) legacyScan.current.set(o.r.toRawString(), { lt: o.res.newestLt, gaps: o.res.gaps });
-            }
+            if (!missedRegs.has('current')) { newestLt.current = scan.newestLt; scanGaps.current = scan.gaps; }
+            for (const o of older) if (!missedRegs.has(o.r.toRawString())) legacyScan.current.set(o.r.toRawString(), { lt: o.res.newestLt, gaps: o.res.gaps });
             // An open trade that could not be read now is left off the screen (not shown with old data).
             const show = () => order([...known.current.values()].filter((i) => i.st.s.closed || liveSet.has(i.c.address.toRawString())));
             const list = show();
@@ -499,7 +506,8 @@ function Main() {
             if (REGISTRY) {
                 let text: string | null = null;
                 try { text = localStorage.getItem(cacheKey(NETWORK)); } catch { /* storage unavailable */ }
-                const snap = await decodeSnapshot(text, NETWORK, REGISTRY, registryVersion(REGISTRY) ?? 2);
+                const ver = registryVersion(REGISTRY);
+                const snap = ver ? await decodeSnapshot(text, NETWORK, REGISTRY, ver) : null;
                 if (live && snap && !known.current.size) {
                     seedLabels(snap.names, snap.images);
                     for (const i of snap.items) known.current.set(i.c.address.toRawString(), i as Item);

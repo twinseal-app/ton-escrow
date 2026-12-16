@@ -14,7 +14,8 @@ import { storeStateInit } from '@ton/core';
 import { Sale, SaleState, storeBuy, storeCancelSale, storeChangePrice, storeNftTransfer, storeRetryDelivery } from './contracts/Marketplace_Sale';
 import { Offer, OfferState, storeCloseOffer } from './contracts/Marketplace_Offer';
 import { Deal, DealState, storeDealCommit, storeDealPay, storeDealClose } from './contracts/Marketplace_Deal';
-import { Kind, Version, tradeAddress, v1Code } from './contractVersions';
+import { CodeInfo, Kind, Version, codeTable, rescueTargetRefusal, tradeAddress, v1Code } from './contractVersions';
+export { rescueTargetRefusal } from './contractVersions';
 
 export const client = new TonClient({ endpoint: ENDPOINT, apiKey: TONCENTER_KEY || undefined, httpAdapter: throttledAdapter(!!TONCENTER_KEY) });
 
@@ -24,7 +25,6 @@ export type AnyState = { kind: 'sale'; s: SaleState } | { kind: 'offer'; s: Offe
 
 // ---------- code hashes of genuine trade contracts ----------
 const Z = new Address(0, Buffer.alloc(32));
-type CodeInfo = { kind: Kind; ver: Version };
 let codeHashes: Promise<Record<string, CodeInfo>> | null = null;
 function knownCodes() {
     if (!codeHashes) {
@@ -34,14 +34,14 @@ function knownCodes() {
             const deal = await Deal.fromInit(Z, 0n, { $$type: 'DealConfig', seller: Z, buyer: Z, nft: Z, collection: Z, price: 0n, fee: 0n, royaltyBps: 0n, royaltyAddr: Z, feeWallet: Z, expiry: 0n });
             // Both versions: trades on an older (v1) registry keep running on the v1 code until they finish.
             const h = (c: Cell) => c.hash().toString('hex');
-            return {
-                [h(sale.init!.code)]: { kind: 'sale', ver: 2 },
-                [h(offer.init!.code)]: { kind: 'offer', ver: 2 },
-                [h(deal.init!.code)]: { kind: 'deal', ver: 2 },
-                [h(v1Code('sale'))]: { kind: 'sale', ver: 1 },
-                [h(v1Code('offer'))]: { kind: 'offer', ver: 1 },
-                [h(v1Code('deal'))]: { kind: 'deal', ver: 1 },
-            } as Record<string, CodeInfo>;
+            return codeTable([
+                [h(sale.init!.code), { kind: 'sale', ver: 2 }],
+                [h(offer.init!.code), { kind: 'offer', ver: 2 }],
+                [h(deal.init!.code), { kind: 'deal', ver: 2 }],
+                [h(v1Code('sale')), { kind: 'sale', ver: 1 }],
+                [h(v1Code('offer')), { kind: 'offer', ver: 1 }],
+                [h(v1Code('deal')), { kind: 'deal', ver: 1 }],
+            ]);
         })();
         // If it ever fails, let the next call try again instead of failing forever (Meta AI, part 12).
         codeHashes.catch(() => { codeHashes = null; });
@@ -146,9 +146,17 @@ export async function readState(c: Child): Promise<AnyState | null> {
  * record: use nftTo). A failed read throws, so the caller shows no button rather than a wrong one.
  */
 export async function readPullableBy(st: AnyState, address: Address): Promise<Address | null | undefined> {
-    if (registryVersion(st.s.registry) !== 2) return undefined;
+    const ver = registryVersion(st.s.registry);
+    if (ver === 1) return undefined;
+    // Not one of our registries: never fall back to the version 1 rule (8-AI review of item 78).
+    if (ver !== 2) throw new Error('Not a trade of one of our registries.');
     const c = st.kind === 'sale' ? client.open(Sale.fromAddress(address)) : st.kind === 'offer' ? client.open(Offer.fromAddress(address)) : client.open(Deal.fromAddress(address));
-    return st.s.closed ? await c.getOwedTo() : await c.getStrayFrom();
+    // Read fresh, not from the cached list: the record and the open/closed state must be from the same moment.
+    const [s, returning] = await Promise.all([readState({ kind: st.kind, address }), c.getReturningTo()]);
+    if (!s) throw new Error('Could not read the trade.');
+    // A return already on its way: RetryDelivery refuses until it lands (the contract's returnPending check).
+    if (returning) return null;
+    return s.s.closed ? await c.getOwedTo() : await c.getStrayFrom();
 }
 
 /** Version 2 only: a trade's item records, for the owner page's rescue check. null = a version 1 trade. */
@@ -174,9 +182,14 @@ export function rescueRefusal(st: AnyState, rec: ItemRecord, itemHere: boolean):
     return null;
 }
 
+
 /** Owner only (multisig order): ask a version 2 trade, through its registry, to send its own stuck item to `to`.
  *  The registry logs every request on-chain. The trade itself re-checks every rule and refuses otherwise. */
 export function txRescueStray(registry: Address, trade: Address, nft: Address, to: Address): TxMessage {
+    // Only a version 2 registry knows this order; and never to an address that can't be the item's owner.
+    if (registryVersion(registry) !== 2) throw new Error('Only a trade of the current contract version can be rescued here.');
+    const refused = rescueTargetRefusal(registry, trade, nft, to);
+    if (refused) throw new Error(refused);
     const body = beginCell().store(storeRescueStrayVia({ $$type: 'RescueStrayVia', target: trade, queryId: qid(), nft, to })).endCell();
     return { address: registry.toString(), amount: toNano('0.15').toString(), payload: b64(body), summary: `RESCUE: send the item ${nft.toString()} held in trade ${trade.toString()} to ${to.toString()}` };
 }

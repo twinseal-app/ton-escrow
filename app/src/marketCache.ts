@@ -50,7 +50,7 @@ function readStateCell(kind: Kind, boc: string): CachedItem['st'] {
 
 /** The address our registry derives for this trade's (registry, id, terms), in the contract version
  *  that registry deploys (ver: 1 before the switch to version 2, see contractVersions.ts). */
-export async function derivedAddress(st: CachedItem['st'], ver: Version = 2): Promise<Address> {
+export async function derivedAddress(st: CachedItem['st'], ver: Version): Promise<Address> {
     return tradeAddress(st.kind, ver, st.s.registry, st.s.id, st.s.cfg);
 }
 
@@ -84,8 +84,9 @@ export function readGaps(v: unknown): ScanGap[] | null {
 }
 
 /** Reads a saved snapshot back. Returns null if it is missing, from another network or
- *  registry, or damaged. Items that fail the address check are left out. */
-export async function decodeSnapshot(text: string | null, network: string, registry: Address, ver: Version = 2): Promise<Snapshot | null> {
+ *  registry, or damaged. Items that fail the address check are left out. `ver` is the contract version
+ *  `registry` deploys, required: a wrong default would drop every saved trade (8-AI review of item 78). */
+export async function decodeSnapshot(text: string | null, network: string, registry: Address, ver: Version): Promise<Snapshot | null> {
     if (!text) return null;
     try {
         const j = JSON.parse(text);

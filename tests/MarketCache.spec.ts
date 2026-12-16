@@ -27,7 +27,7 @@ describe('market snapshot on the device', () => {
         const names = new Map([[items[0].st.s.cfg.nft.toRawString(), '@alangesohne']]);
         const images = new Map([[items[1].st.s.cfg.nft.toRawString(), 'https://nft.fragment.com/gift/plushpepe-1081.webp']]);
         const text = encodeSnapshot({ items, names, images, savedAt: 123, newestLt: '61000000000001' }, 'mainnet', REG);
-        const back = await decodeSnapshot(text, 'mainnet', REG);
+        const back = await decodeSnapshot(text, 'mainnet', REG, 2);
         expect(back).not.toBeNull();
         expect(back!.items).toHaveLength(2);
         expect(back!.items[0].c.address.equals(items[0].c.address)).toBe(true);
@@ -44,8 +44,8 @@ describe('market snapshot on the device', () => {
 
     it('is ignored for another network or another registry', async () => {
         const text = encodeSnapshot({ items: [await sale(1n, false)], names: new Map(), images: new Map(), savedAt: 1, newestLt: null }, 'mainnet', REG);
-        expect(await decodeSnapshot(text, 'testnet', REG)).toBeNull();
-        expect(await decodeSnapshot(text, 'mainnet', OTHER_REG)).toBeNull();
+        expect(await decodeSnapshot(text, 'testnet', REG, 2)).toBeNull();
+        expect(await decodeSnapshot(text, 'mainnet', OTHER_REG, 2)).toBeNull();
         expect(cacheKey('mainnet')).not.toBe(cacheKey('testnet'));
     });
 
@@ -54,14 +54,14 @@ describe('market snapshot on the device', () => {
         const fake = { ...(await sale(2n, false)), c: { kind: 'sale' as const, address: a(77) } };
         const foreign = await sale(3n, false, OTHER_REG); // a trade of another registry
         const text = encodeSnapshot({ items: [good, fake, foreign], names: new Map(), images: new Map(), savedAt: 1, newestLt: null }, 'mainnet', REG);
-        const back = await decodeSnapshot(text, 'mainnet', REG);
+        const back = await decodeSnapshot(text, 'mainnet', REG, 2);
         expect(back!.items.map((i) => i.c.address.toRawString())).toEqual([good.c.address.toRawString()]);
     });
 
     it('survives damaged storage without crashing', async () => {
-        expect(await decodeSnapshot(null, 'mainnet', REG)).toBeNull();
-        expect(await decodeSnapshot('{not json', 'mainnet', REG)).toBeNull();
-        expect(await decodeSnapshot(JSON.stringify({ v: 2, network: 'mainnet', registry: REG.toRawString(), items: [{ k: 'sale', a: 'x', s: '!!' }], newestLt: 'abc' }), 'mainnet', REG))
+        expect(await decodeSnapshot(null, 'mainnet', REG, 2)).toBeNull();
+        expect(await decodeSnapshot('{not json', 'mainnet', REG, 2)).toBeNull();
+        expect(await decodeSnapshot(JSON.stringify({ v: 2, network: 'mainnet', registry: REG.toRawString(), items: [{ k: 'sale', a: 'x', s: '!!' }], newestLt: 'abc' }), 'mainnet', REG, 2))
             .toEqual({ items: [], names: new Map(), images: new Map(), savedAt: 0, newestLt: null, gaps: [] });
     });
 });

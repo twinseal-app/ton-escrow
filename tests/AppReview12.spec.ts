@@ -91,7 +91,7 @@ describe('part 12: NFT and market reads', () => {
         expect(c).toContain('!m.init?.code || !m.init.data) continue;');
         const a = src('app/src/App.tsx');
         expect(a).toContain('scanRegistry(40, newestLt.current, scanGaps.current)');
-        expect(a).toMatch(/if \(!missed\) \{\s*newestLt\.current = scan\.newestLt; scanGaps\.current = scan\.gaps;\s*for \(const o of older\) legacyScan\.current\.set/);
+        expect(a).toMatch(/if \(!missedRegs\.has\('current'\)\) \{ newestLt\.current = scan\.newestLt; scanGaps\.current = scan\.gaps; \}\s*for \(const o of older\) if \(!missedRegs\.has\(o\.r\.toRawString\(\)\)\) legacyScan\.current\.set/);
         expect(a).toContain('if (!scan.complete || older.some((o) => !o.res.complete)) setError(');
         expect(a).toContain('scanGaps.current = snap.gaps ?? [];');
     });
@@ -108,10 +108,10 @@ describe('part 12: NFT and market reads', () => {
     it('damaged gaps also drop the saved scan point, so nothing is skipped', async () => {
         const reg = new Address(0, Buffer.alloc(32, 7));
         const snap = (gaps: unknown) => JSON.stringify({ v: 2, network: 'mainnet', registry: reg.toRawString(), items: [], newestLt: '500', gaps });
-        const ok = await decodeSnapshot(snap([{ lt: '400', hash: 'B'.repeat(43) + '=', stop: '100' }]), 'mainnet', reg);
+        const ok = await decodeSnapshot(snap([{ lt: '400', hash: 'B'.repeat(43) + '=', stop: '100' }]), 'mainnet', reg, 2);
         expect(ok?.newestLt).toBe('500');
         expect(ok?.gaps).toHaveLength(1);
-        const bad = await decodeSnapshot(snap([{ lt: 'x' }]), 'mainnet', reg);
+        const bad = await decodeSnapshot(snap([{ lt: 'x' }]), 'mainnet', reg, 2);
         expect(bad?.newestLt).toBeNull();
         expect(bad?.gaps).toEqual([]);
     });
@@ -198,7 +198,7 @@ describe('part 13 debate: a label that names a known collection needs that colle
         expect(f('app/src/marketCache.ts')).toContain('const VERSION = 2;');
         const { decodeSnapshot: dec } = require('../app/src/marketCache');
         const reg = Address.parse('0:' + 'a'.repeat(64));
-        return dec(JSON.stringify({ v: 1, network: 'mainnet', registry: reg.toRawString(), items: [], newestLt: '5' }), 'mainnet', reg).then((r: unknown) => expect(r).toBeNull());
+        return dec(JSON.stringify({ v: 1, network: 'mainnet', registry: reg.toRawString(), items: [], newestLt: '5' }), 'mainnet', reg, 2).then((r: unknown) => expect(r).toBeNull());
         expect(f('app/src/ui/common.tsx')).toContain('unprovenCount(addrs) > 0');
     });
 });

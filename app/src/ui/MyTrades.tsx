@@ -41,18 +41,26 @@ export function useMyTrades(me: string, items: Item[], linked: Item | null, name
         // (readPullableBy): a finished trade's owedTo, or, while a listing is not live yet or a deal's item not
         // deposited yet, the wallet an item that arrived the wrong way came from (strayFrom).
         const mine = (i: Item) => (i.st.kind === 'offer' ? [i.st.s.cfg.buyer] : i.st.kind === 'sale' ? [i.st.s.cfg.seller] : [i.st.s.cfg.seller, i.st.s.cfg.buyer]).some((a) => a.equals(meA)) || !!i.st.s.nftTo?.equals(meA);
+        // Only the trade's own item is ever recorded as a stray (any other item is sent straight back), and while a
+        // listing is live or a deal's item deposited the trade holds the only copy of it, so it can't arrive again.
         const canHoldStray = (i: Item) => i.st.kind === 'sale' ? !i.st.s.active : i.st.kind === 'deal' ? !i.st.s.sellerDeposited : true;
         const isOlderOrV1 = (i: Item) => registryVersion(i.st.s.registry) === 1;
-        const candidates = items.filter((i) => i.st.s.closed ? (isOlderOrV1(i) ? !!i.st.s.nftTo?.equals(meA) : mine(i)) : (!isOlderOrV1(i) && mine(i) && canHoldStray(i)));
-        Promise.all(candidates.map(async (i) => {
+        // Someone who is not a party (an item sent to the wrong contract) is on record too: find the trades this
+        // wallet sent an item to, from its own transfer history (8-AI review of item 78). The contract's record
+        // (readPullableBy) still decides; this only finds where to look.
+        const sentP = nftSentTo(meA).catch(() => new Set<string>());
+        Promise.resolve(sentP).then((sent) => {
+        const mineOrSent = (i: Item) => mine(i) || sent.has(i.c.address.toRawString());
+        const candidates = items.filter((i) => i.st.s.closed ? (isOlderOrV1(i) ? !!i.st.s.nftTo?.equals(meA) : mineOrSent(i)) : (!isOlderOrV1(i) && mineOrSent(i) && canHoldStray(i)));
+        return Promise.all(candidates.map(async (i) => {
             if (!(await owner(i.st.s.cfg.nft))?.equals(i.c.address)) return null;
             try {
                 const who = await readPullableBy(i.st, i.c.address);
                 if (who === undefined) return i.st.s.closed && i.st.s.nftTo?.equals(meA) ? i.c.address.toString() : null;
                 return who?.equals(meA) ? i.c.address.toString() : null;
             } catch { return null; }   // could not read the record: no button rather than one the trade refuses
-        }))
-            .then((r) => { if (live) setStuck(r.filter((x): x is string => !!x)); });
+        }));
+        }).then((r) => { if (live) setStuck(r.filter((x): x is string => !!x)); });
         // Accepted offers where someone else was the buyer: did this wallet send the item in?
         const accepted = items.filter((i) => i.st.kind === 'offer' && i.st.s.closed && i.st.s.nftTo && i.st.s.nftTo.equals(i.st.s.cfg.buyer) && !i.st.s.cfg.buyer.equals(meA));
         const myDomains = items.filter((i) => i.st.kind === 'sale' && !i.st.s.closed && i.st.s.active && i.st.s.cfg.seller.equals(meA) && isTonDnsCollection(i.st.s.cfg.collection));
@@ -93,10 +101,10 @@ export function useMyTrades(me: string, items: Item[], linked: Item | null, name
                 continue;
             }
             if (!s.closed && !s.active && older) rows.push({ key: k, seg: 'listings', item: i, title: n, badge: 'Older version', tone: 'amber', action: true,
-                text: `This half-done listing is on Twinseal's older contract version. Cancel it and list the item again: the new listing uses the current version.`,
+                text: `This half-done listing is on Twinseal's older contract version. Cancel it and list the item again: the new listing uses the current version. If the item is already inside, cancelling sends it out again: to the wallet on record as its sender, otherwise to you.`,
                 actions: [<button key="c" className="btn sm" onClick={() => send(cancelListingMsg(i.c.address, n))}>Cancel</button>] });
             else if (!s.closed && !s.active) rows.push({ key: k, seg: 'listings', item: i, title: n, badge: 'Half done', tone: 'amber', action: true,
-                text: `Listing created at ${ton(s.price)} GRAM. Lock the item to go live.`,
+                text: stuck.includes(k) ? `Listing created at ${ton(s.price)} GRAM. Your item is inside but did not count: pull it back first (above), then Finish again. Cancelling also keeps it yours to pull back.` : `Listing created at ${ton(s.price)} GRAM. Lock the item to go live.`,
                 // The item already sits here without having counted: pull it back first ("Waiting for you" above), not Finish.
                 actions: [...(stuck.includes(k) ? [] : [<button key="f" className="btn sm" onClick={prep(k, () => lockMsg({ address: s.cfg.nft, name: n }, meA, i.c.address, s.price))}>Finish</button>]),
                     <button key="c" className="ghost sm" onClick={() => send(cancelListingMsg(i.c.address, n))}>Cancel</button>] });

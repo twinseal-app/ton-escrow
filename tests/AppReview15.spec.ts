@@ -27,7 +27,7 @@ describe('part 15: market refresh', () => {
     });
     it('a trade the chain says does not exist (3 refreshes) stops holding the scan point', () => {
         expect(app).toMatch(/isDeployed\(c\.address\)\.then\(\(d\) => !d, \(\) => false\)/);
-        expect(app).toMatch(/if \(n < 3\) missed = true;/);
+        expect(app).toMatch(/if \(n < 3\) \{ missed = true; missedRegs\.add\(fromReg\.get\(k\) \?\? 'current'\); \}/);
         // and never while the registry message is under 2 minutes old
         expect(app).toMatch(/const old = Date\.now\(\) \/ 1000 - \(c\.createdAt \?\? Date\.now\(\) \/ 1000\) > 120;/);
         expect(app).toMatch(/const gone = old && await isDeployed/);
