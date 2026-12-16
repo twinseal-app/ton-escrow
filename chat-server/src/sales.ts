@@ -15,7 +15,8 @@ import { Address, contractAddress } from '@ton/core';
 import { Sale } from '../../build/Marketplace/Marketplace_Sale';
 import { Offer } from '../../build/Marketplace/Marketplace_Offer';
 import { Deal } from '../../build/Marketplace/Marketplace_Deal';
-import { ChainUnavailable, DEAL_CODE_HASH, SALE_CODE_HASH } from './chain';
+import { ChainUnavailable, DEAL_CODE_HASHES, SALE_CODE_HASHES } from './chain';
+import { Kind, V1_REGISTRIES, registryVersion, tradeAddress, v1Hash } from '../../scripts/contractVersions';
 import { KIND_WORD, gram, itemLabel, kindOf } from './items';
 import type { RunDeps } from './listings';
 import { countTrade } from './stats';
@@ -34,10 +35,19 @@ export async function offerCodeHash(): Promise<string> {
     return offerHash;
 }
 export async function tradeKind(codeHash: string): Promise<TradeKind | null> {
-    if (codeHash === SALE_CODE_HASH) return 'sale';
-    if (codeHash === DEAL_CODE_HASH) return 'deal';
-    if (codeHash === (await offerCodeHash())) return 'offer';
+    if (SALE_CODE_HASHES[codeHash]) return 'sale';
+    if (DEAL_CODE_HASHES[codeHash]) return 'deal';
+    if (codeHash === (await offerCodeHash()) || codeHash === v1Hash('offer')) return 'offer';
     return null;
+}
+
+/** The registries whose trades count: the configured one, and older (version 1) ones whose trades still run. */
+export const allRegistries = (current: Address) => [current, ...V1_REGISTRIES.filter((r) => !r.equals(current))];
+
+/** Genuine: deployed by one of our registries, at the address that registry derives in the code version it deploys. */
+async function ours(kind: Kind, address: Address, current: Address, st: { deployed: boolean; registry: Address; id: bigint; cfg: any }) {
+    const ver = registryVersion(st.registry, current);
+    return st.deployed && !!ver && (await tradeAddress(kind, ver, st.registry, st.id, st.cfg)).equals(address);
 }
 
 /** A trade deployed by the registry. `fresh` = seen by the forward scan (deployed since the last run),
@@ -94,7 +104,7 @@ export async function tradeOutcome(d: Pick<RunDeps, 'reads' | 'registry'>, addre
     if (kind === 'sale') {
         const st = await r.saleState(address);
         if (!st) return null;
-        if (!st.deployed || !st.registry.equals(d.registry) || !contractAddress(0, await Sale.init(st.registry, st.id, st.cfg)).equals(address)) return { state: 'gone' };
+        if (!(await ours('sale', address, d.registry, st))) return { state: 'gone' };
         if (!st.closed) return { state: 'open' };
         return st.nftTo && !st.nftTo.equals(st.cfg.seller) ? { state: 'sold', nft: st.cfg.nft, collection: st.cfg.collection, price: st.price, parties: [st.cfg.seller, st.nftTo] } : { state: 'gone' };
     }
@@ -102,14 +112,14 @@ export async function tradeOutcome(d: Pick<RunDeps, 'reads' | 'registry'>, addre
         if (!r.offerState) return null;
         const st = await r.offerState(address);
         if (!st) return null;
-        if (!st.deployed || !st.registry.equals(d.registry) || !contractAddress(0, await Offer.init(st.registry, st.id, st.cfg)).equals(address)) return { state: 'gone' };
+        if (!(await ours('offer', address, d.registry, st))) return { state: 'gone' };
         if (!st.closed) return { state: 'open' };
         // The offer does not record who accepted it: only its buyer is known.
         return st.nftTo && st.nftTo.equals(st.cfg.buyer) ? { state: 'sold', nft: st.cfg.nft, collection: st.cfg.collection, price: st.cfg.price, parties: [st.cfg.buyer] } : { state: 'gone' };
     }
     const st = await r.dealState(address);
     if (!st) return null;
-    if (!st.deployed || !st.registry.equals(d.registry) || !contractAddress(0, await Deal.init(st.registry, st.id, st.cfg)).equals(address)) return { state: 'gone' };
+    if (!(await ours('deal', address, d.registry, st))) return { state: 'gone' };
     if (!st.closed) return { state: 'open' };
     return st.nftTo && st.nftTo.equals(st.cfg.buyer) ? { state: 'sold', nft: st.cfg.nft, collection: st.cfg.collection, price: st.cfg.price, parties: [st.cfg.seller, st.cfg.buyer] } : { state: 'gone' };
 }

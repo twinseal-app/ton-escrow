@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Address, fromNano } from '@ton/core';
 import { TonConnectButton, useTonAddress, useTonConnectUI } from '@tonconnect/ui-react';
-import { DEPLOY_OWNER, DEPLOY_FEE_WALLET, BETA_CAP_TEXT, RETIRED_REGISTRIES, REGISTRY, NETWORK, APP_NAME, BOT_USERNAME, CHAIN_ID, CHAT_API, TEST_COPY, TEST_COPY_TEXT } from './config';
+import { DEPLOY_OWNER, DEPLOY_FEE_WALLET, BETA_CAP_TEXT, RETIRED_REGISTRIES, LEGACY_REGISTRIES, registryVersion, REGISTRY, NETWORK, APP_NAME, BOT_USERNAME, CHAIN_ID, CHAT_API, TEST_COPY, TEST_COPY_TEXT } from './config';
 import {
     scanRegistry, readState, type Child, type ScanGap, knownLabels, seedLabels, readVerified, expectedAddress, TxMessage,
     txPauseRegistry, txSetMaxPrice, registryConfig, parseGram, setLiveCap, txSetFees, txSetPausedCurrent, txSetCollection, POST_BETA_FEES, TG_USERNAMES, TG_NUMBERS, collectionTerms, deployRegistryMessage, isDeployed,
@@ -20,6 +20,7 @@ import { knownCollectionName } from './config';
 import { ChatList, ChatScreen, StartEscrow, chatConfigured, useChatList, useChatOn } from './ui/Chat';
 import { chatIdFromStart, escrowPrefill, itemFromStart } from './chatCore';
 import { cacheKey, decodeSnapshot, encodeSnapshot } from './marketCache';
+import { RescueSection } from './ui/Rescue';
 
 type Tab = 'market' | 'sell' | 'trades';
 
@@ -218,6 +219,7 @@ function OwnerPage() {
                     ? list.map((a) => <button key={'p' + a.toString()} className="ghost" onClick={() => setOrder({ ...txPauseRegistry(a), summary: `PAUSE the retired registry ${a.toString()}: it takes no new trades.` })}>Prepare: pause {a.toString().slice(0, 8)}…</button>)
                     : <button disabled={!isOwner} onClick={() => send(list.map((a) => txPauseRegistry(a)), 'Sent. Give it about 30 seconds to confirm.')}>Pause all in wallet</button>}
             </>}
+            <RescueSection act={act} canAct={canAct} />
             {order && <MultisigFields m={order} />}
             {!multisigOwner && !me && <p className="muted">Connect the owner wallet to enable the buttons.</p>}
             {status && <div className="note">{status}</div>}
@@ -386,18 +388,24 @@ function Main() {
     const known = useRef(new Map<string, Item>());
     const newestLt = useRef<string | null>(null);
     const scanGaps = useRef<ScanGap[]>([]);
+    // Older registries (contract version 1) after the switch: their open trades still show until they
+    // finish. Scan points kept for this session only (they are few and are read again on the next visit).
+    const legacyScan = useRef(new Map<string, { lt: string | null; gaps: ScanGap[] }>());
     const settledReadAt = useRef(0);
     const genuineState = async (c: Child) => {
         const st = await readState(c);
-        // Only genuine trades of OUR registry, whose address matches their (registry, id, cfg).
-        return st && st.s.deployed && REGISTRY && st.s.registry.equals(REGISTRY) && (await expectedAddress(st)).equals(c.address) ? st : null;
+        // Only genuine trades of OUR registries (the current one, or an older one whose trades still run),
+        // whose address matches their (registry, id, cfg) in the code version that registry deploys.
+        return st && st.s.deployed && registryVersion(st.s.registry) !== null && (await expectedAddress(st)).equals(c.address) ? st : null;
     };
     const order = (list: Item[]) => list.sort((x, y) => (y.c.createdAt ?? 0) - (x.c.createdAt ?? 0));
     const saveSnapshot = () => {
-        if (!REGISTRY) return;
-        const list = [...known.current.values()];
+        const reg = REGISTRY;
+        if (!reg) return;
+        // The saved copy holds the current registry's trades only (an older registry is read again each visit).
+        const list = [...known.current.values()].filter((i) => i.st.s.registry.equals(reg));
         const { names: nm, images } = knownLabels(list.map((i) => i.st.s.cfg.nft));
-        try { localStorage.setItem(cacheKey(NETWORK), encodeSnapshot({ items: list, names: nm, images, savedAt: Date.now(), newestLt: newestLt.current, gaps: scanGaps.current }, NETWORK, REGISTRY)); } catch { /* storage full or unavailable */ }
+        try { localStorage.setItem(cacheKey(NETWORK), encodeSnapshot({ items: list, names: nm, images, savedAt: Date.now(), newestLt: newestLt.current, gaps: scanGaps.current }, NETWORK, reg)); } catch { /* storage full or unavailable */ }
     };
     const reload = useCallback(async () => {
         if (busy.current) { again.current = true; return; }
@@ -406,7 +414,12 @@ function Main() {
         try {
             // 1. Only registry transactions newer than the last scan (all of them on a first visit).
             const scan = await scanRegistry(40, newestLt.current, scanGaps.current);
-            const fresh = scan.children.filter((c) => !known.current.has(c.address.toRawString()));
+            const older = await Promise.all(LEGACY_REGISTRIES.map(async (r) => {
+                const prev = legacyScan.current.get(r.toRawString()) ?? { lt: null, gaps: [] };
+                return { r, res: await scanRegistry(20, prev.lt, prev.gaps, r) };
+            }));
+            const found = [...scan.children, ...older.flatMap((o) => o.res.children)];
+            const fresh = found.filter((c) => !known.current.has(c.address.toRawString()));
             const open = [...known.current.values()].filter((i) => !i.st.s.closed).map((i) => i.c);
             // 2. Read every new and every open trade live. These decide what can be bought.
             let missed = false;
@@ -430,7 +443,10 @@ function Main() {
             for (const x of live) if (x) { known.current.set(x.c.address.toRawString(), x); liveSet.add(x.c.address.toRawString()); }
             // Save the scan point (and any older stretch still to read) only when every trade found
             // could be read; otherwise the next Refresh scans the same stretch again.
-            if (!missed) { newestLt.current = scan.newestLt; scanGaps.current = scan.gaps; }
+            if (!missed) {
+                newestLt.current = scan.newestLt; scanGaps.current = scan.gaps;
+                for (const o of older) legacyScan.current.set(o.r.toRawString(), { lt: o.res.newestLt, gaps: o.res.gaps });
+            }
             // An open trade that could not be read now is left off the screen (not shown with old data).
             const show = () => order([...known.current.values()].filter((i) => i.st.s.closed || liveSet.has(i.c.address.toRawString())));
             const list = show();
@@ -440,7 +456,7 @@ function Main() {
             saveSnapshot();
             // Say so when the history was too long to read in one go, instead of quietly
             // leaving older trades out (they are safe on-chain either way).
-            if (!scan.complete) setError('Still reading older trades: the full history is too long to read at once. Tap Refresh to read more. Older trades are safe on-chain either way.');
+            if (!scan.complete || older.some((o) => !o.res.complete)) setError('Still reading older trades: the full history is too long to read at once. Tap Refresh to read more. Older trades are safe on-chain either way.');
             // From a new-listing alert: open that listing, but only if it is on our own checked list.
             const want = itemLinkUsed ? null : startParamItem();
             if (want) {
@@ -448,7 +464,7 @@ function Main() {
                 const hit = wa ? list.find((i) => i.st.kind === 'sale' && i.c.address.equals(wa)) : undefined;
                 if (hit && hit.st.kind === 'sale' && hit.st.s.active && !hit.st.s.closed) { itemLinkUsed = true; setOverlay({ kind: 'item', item: hit }); }
                 // While older history is still being read, the listing may simply not be reached yet: try again on the next refresh.
-                else if (!wa || (scan.complete && !missed)) { itemLinkUsed = true; setError('That listing is no longer for sale. Here is everything that is.'); }
+                else if (!wa || (scan.complete && older.every((o) => o.res.complete) && !missed)) { itemLinkUsed = true; setError('That listing is no longer for sale. Here is everything that is.'); }
             }
             const d = startParamDeal();
             const a = d ? parseAddr(d) : null;
@@ -483,7 +499,7 @@ function Main() {
             if (REGISTRY) {
                 let text: string | null = null;
                 try { text = localStorage.getItem(cacheKey(NETWORK)); } catch { /* storage unavailable */ }
-                const snap = await decodeSnapshot(text, NETWORK, REGISTRY);
+                const snap = await decodeSnapshot(text, NETWORK, REGISTRY, registryVersion(REGISTRY) ?? 2);
                 if (live && snap && !known.current.size) {
                     seedLabels(snap.names, snap.images);
                     for (const i of snap.items) known.current.set(i.c.address.toRawString(), i as Item);

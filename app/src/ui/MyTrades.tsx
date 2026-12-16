@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Address, fromNano, toNano } from '@ton/core';
 import { BOT_USERNAME, EXPLORER, GAS } from '../config';
-import { Verification, checkDomainNow, nftData, nftSentTo, readState, ton, short, txCloseOffer, txDealClose, txDealCommit, txDealPay, txNftToChecked, txRetryDelivery, verifyItem } from '../chain';
+import { Verification, checkDomainNow, isOlderVersion, nftData, nftSentTo, readOwedTo, readState, ton, short, txCloseOffer, txDealClose, txDealCommit, txDealPay, txNftToChecked, txRetryDelivery, verifyItem } from '../chain';
 import { Item, Monogram, Send, ago, nameOf } from './common';
 import { DomainCheck, isTonDnsCollection, sellerRenewalNote } from '../tonDomains';
 import { cancelListingMsg, lockMsg } from './Sell';
@@ -37,7 +37,14 @@ export function useMyTrades(me: string, items: Item[], linked: Item | null, name
         Promise.all(open.map(async (i) => ((await owner(i.st.s.cfg.nft))?.equals(meA) ? i.c.address.toString() : null)))
             .then((r) => { if (live) setOffersOnMine(r.filter((x): x is string => !!x)); });
         const done = items.filter((i) => i.st.s.closed && i.st.s.nftTo && i.st.s.nftTo.equals(meA));
-        Promise.all(done.map(async (i) => ((await owner(i.st.s.cfg.nft))?.equals(i.c.address) ? i.c.address.toString() : null)))
+        Promise.all(done.map(async (i) => {
+            if (!(await owner(i.st.s.cfg.nft))?.equals(i.c.address)) return null;
+            // Version 2 sends a finished trade's item only to whoever it is still owed to (an item that was
+            // delivered and then sent back without a notice is owed to nobody), so ask before offering the button.
+            const owed = await readOwedTo(i.st, i.c.address);
+            if (owed === null || (owed && !owed.equals(meA))) return null;
+            return i.c.address.toString();
+        }))
             .then((r) => { if (live) setStuck(r.filter((x): x is string => !!x)); });
         // Accepted offers where someone else was the buyer: did this wallet send the item in?
         const accepted = items.filter((i) => i.st.kind === 'offer' && i.st.s.closed && i.st.s.nftTo && i.st.s.nftTo.equals(i.st.s.cfg.buyer) && !i.st.s.cfg.buyer.equals(meA));
@@ -64,6 +71,8 @@ export function useMyTrades(me: string, items: Item[], linked: Item | null, name
     for (const i of all) {
         const k = i.c.address.toString();
         const n = nameOf(names, i.st.s.cfg.nft);
+        // A trade on the older registry (contract version 1): it still works to the end, but new trades go to the current one.
+        const older = isOlderVersion(i.st);
         if (stuck.includes(k)) {
             rows.push({ key: k + 's', seg: i.st.kind === 'sale' ? 'listings' : i.st.kind === 'offer' ? 'offers' : 'deals', item: i, title: n, badge: 'Waiting for you', tone: 'amber', action: true,
                 text: `${n} is still in a finished trade. Pull it into your wallet.`,
@@ -76,14 +85,17 @@ export function useMyTrades(me: string, items: Item[], linked: Item | null, name
                     text: `You paid ${ton(s.price)} GRAM${when(i)}`, actions: [], party: { label: 'Seller wallet', addr: s.cfg.seller } });
                 continue;
             }
-            if (!s.closed && !s.active) rows.push({ key: k, seg: 'listings', item: i, title: n, badge: 'Half done', tone: 'amber', action: true,
+            if (!s.closed && !s.active && older) rows.push({ key: k, seg: 'listings', item: i, title: n, badge: 'Older version', tone: 'amber', action: true,
+                text: `This half-done listing is on Twinseal's older contract version. Cancel it and list the item again: the new listing uses the current version.`,
+                actions: [<button key="c" className="btn sm" onClick={() => send(cancelListingMsg(i.c.address, n))}>Cancel</button>] });
+            else if (!s.closed && !s.active) rows.push({ key: k, seg: 'listings', item: i, title: n, badge: 'Half done', tone: 'amber', action: true,
                 text: `Listing created at ${ton(s.price)} GRAM. Lock the item to go live.`,
                 actions: [<button key="f" className="btn sm" onClick={prep(k, () => lockMsg({ address: s.cfg.nft, name: n }, meA, i.c.address, s.price))}>Finish</button>,
                     <button key="c" className="ghost sm" onClick={() => send(cancelListingMsg(i.c.address, n))}>Cancel</button>] });
             else if (!s.closed) {
                 const renew = sellerRenewalNote(domains[k], now);
                 rows.push({ key: k, seg: 'listings', item: i, title: n, badge: renew ? renew.badge : 'Live', tone: renew ? 'amber' : 'green', action: !!renew,
-                    text: `${ton(s.price)} GRAM${i.c.createdAt ? ` · listed ${ago(i.c.createdAt)}` : ''}${renew ? `. ${renew.text}` : ''}`,
+                    text: `${ton(s.price)} GRAM${i.c.createdAt ? ` · listed ${ago(i.c.createdAt)}` : ''}${renew ? `. ${renew.text}` : ''}${older ? OLDER_LISTING : ''}`,
                     actions: [<button key="c" className={renew ? 'btn sm' : 'ghost sm'} onClick={() => send(cancelListingMsg(i.c.address, n))}>Cancel listing</button>] });
             }
             else {
@@ -103,13 +115,13 @@ export function useMyTrades(me: string, items: Item[], linked: Item | null, name
                 else if (expired) rows.push({ key: k, seg: 'offers', item: i, title: `Your offer on ${n}`, badge: 'Expired', tone: 'amber', action: true, text: `${ton(s.cfg.price)} GRAM is waiting to come back to you.`,
                     actions: [<button key="r" className="btn sm" onClick={() => send({ ...txCloseOffer(i.c.address), plain: true, action: 'Yes, refund my offer', done: 'Offer closed. Your GRAM is on its way back.' })}>Get my GRAM back</button>] });
                 else rows.push({ key: k, seg: 'offers', item: i, title: `Your offer on ${n}`, badge: 'Waiting', tone: 'blue', action: false,
-                    text: `${ton(s.cfg.price)} GRAM held in escrow · expires ${new Date(Number(s.cfg.expiry) * 1000).toLocaleString()}`,
+                    text: `${ton(s.cfg.price)} GRAM held in escrow · expires ${new Date(Number(s.cfg.expiry) * 1000).toLocaleString()}${older ? OLDER_OFFER : ''}`,
                     actions: [<button key="w" className="ghost sm" onClick={() => send({ ...txCloseOffer(i.c.address), plain: true, action: 'Yes, withdraw my offer', done: 'Offer withdrawn. Your GRAM is on its way back.' })}>Withdraw offer</button>] });
             } else if (s.closed && soldByOffer.includes(k)) {
                 rows.push({ key: k, seg: 'history', item: i, title: n, badge: 'Sold', tone: 'grey', action: false, flow: 'sold',
                     text: `Offer accepted · sold for ${ton(s.cfg.price)} GRAM${when(i)}`, actions: [], party: { label: 'Buyer wallet', addr: s.cfg.buyer } });
             } else if (offersOnMine.includes(k)) {
-                rows.push({ key: k, seg: 'offers', item: i, title: `Offer for your ${n}`, badge: 'New offer', tone: 'amber', action: true, text: `${ton(s.cfg.price)} GRAM from ${short(s.cfg.buyer)}`,
+                rows.push({ key: k, seg: 'offers', item: i, title: `Offer for your ${n}`, badge: 'New offer', tone: 'amber', action: true, text: `${ton(s.cfg.price)} GRAM from ${short(s.cfg.buyer)}${older ? ' · on the older contract version (it still works)' : ''}`,
                     actions: [<button key="a" className="btn sm" onClick={prep(k, async () => {
                         // Read the offer again right before signing: if it was withdrawn or ran out since this
                         // list loaded, the item would only bounce back, so stop here (whole-picture review).
@@ -147,13 +159,16 @@ export function useMyTrades(me: string, items: Item[], linked: Item | null, name
             }
             const needs = !s.closed && ((expired) || (isSeller && !s.sellerDeposited) || (isBuyer && s.sellerDeposited && !s.buyerPaid));
             rows.push({ key: k, seg: 'deals', item: i, title: `${isSeller ? 'Selling' : 'Buying'} ${n}`, badge: s.closed ? 'Closed' : expired ? 'Deadline passed' : needs ? 'Your turn' : 'Waiting', tone: s.closed ? 'grey' : needs ? 'amber' : 'blue', action: needs,
-                text: `${ton(s.cfg.price)} GRAM · deadline ${new Date(Number(s.cfg.expiry) * 1000).toLocaleString()}`,
+                text: `${ton(s.cfg.price)} GRAM · deadline ${new Date(Number(s.cfg.expiry) * 1000).toLocaleString()}${older ? ' · on the older contract version (it still works to the end)' : ''}`,
                 actions: [<DealActions key="d" addr={i.c.address} s={s} me={meA} name={n} send={send} />] });
         }
     }
     if (prepErr) for (const r of rows) if (r.key === prepErr.key) r.text = `${r.text}. ${prepErr.text}`;
     return { rows, needs: rows.filter((r) => r.action).length };
 }
+
+const OLDER_LISTING = '. On the older contract version: it still works, but to move to the current one, cancel and list again';
+const OLDER_OFFER = '. On the older contract version: it still works, but to move to the current one, withdraw it and make a new offer';
 
 /** A check before signing said no: its message is shown as it is (it already says "Nothing was sent"). */
 class PrepRefusal extends Error {}

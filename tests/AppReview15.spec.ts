@@ -36,7 +36,7 @@ describe('part 15: market refresh', () => {
         expect(app).toMatch(/visibilityState === 'visible' && quietRef\.current === false\) reload\(\); \};/);
     });
     it('a new-listing link waits for the full history before saying "no longer for sale"', () => {
-        expect(app).toMatch(/else if \(!wa \|\| \(scan\.complete && !missed\)\) \{ itemLinkUsed = true;/);
+        expect(app).toMatch(/else if \(!wa \|\| \(scan\.complete && older\.every\(\(o\) => o\.res\.complete\) && !missed\)\) \{ itemLinkUsed = true;/);
     });
     it('an item page whose trade is not in the live list is shown as old data, with no checks', () => {
         expect(app).toMatch(/v=\{ready && fromLive \? checks/);

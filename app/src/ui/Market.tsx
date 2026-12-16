@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { RecordStrip, SellerRecord, TradeRecord } from './Record';
 import { Address, toNano } from '@ton/core';
 import { EXPLORER, GAS, HAS_DOMAINS, HAS_GIFTS, knownCollectionKind, knownCollectionName } from '../config';
-import { Verification, checkDomainNow, confirmedCollection, parsePrice, short, telegramNameKind, ton, txBuy, txCancelSale, txChangePrice, txCreateOffer, verifyItem } from '../chain';
+import { Verification, checkDomainNow, confirmedCollection, isOlderVersion, parsePrice, short, telegramNameKind, ton, txBuy, txCancelSale, txChangePrice, txCreateOffer, verifyItem } from '../chain';
 import { DOMAIN_MIN_DAYS, dayText, isTonDnsCollection } from '../tonDomains';
 import { AlertsButton } from './ListingAlerts';
 import { GiftWalletNote, Item, Monogram, Send, TrustLabel, ago, nameOf } from './common';
@@ -119,7 +119,7 @@ export function Market({ sales, names, checks, onOpen, updated, refreshing, onRe
                 return (
                     <button key={i.c.address.toString()} className="card lcard" onClick={() => onOpen(i)}>
                         <Monogram name={n} picSize={64} nft={s.cfg.nft} />
-                        <span className="grow"><span className="lname">{n}</span><span className="lsub"><TrustLabel v={checks[i.c.address.toString()]} />{i.c.createdAt ? <span className="small muted"> · {ago(i.c.createdAt)}</span> : null}</span></span>
+                        <span className="grow"><span className="lname">{n}</span><span className="lsub"><TrustLabel v={checks[i.c.address.toString()]} />{i.c.createdAt ? <span className="small muted"> · {ago(i.c.createdAt)}</span> : null}{isOlderVersion(i.st) ? <span className="small muted"> · older version</span> : null}</span></span>
                         <b>{ton(s.price)} GRAM</b>
                     </button>
                 );
@@ -189,6 +189,7 @@ export function ItemPage({ item, me, names, v, send, onBack, rec, onMessage, sta
                 {item.c.createdAt ? <div className="trow"><span className="muted">Listed</span><span>{ago(item.c.createdAt)}</span></div> : null}
                 {isDomain && v?.domainExpiresAt ? <div className="trow stackrow"><span className="muted">Yearly renewal</span><span>Due {dayText(v.domainExpiresAt)}. Buying it renews it for another year, and you can change where it points once it is yours.</span></div> : null}
                 <div className="trow stackrow"><span className="muted">How it works</span><span>The item sits in an escrow contract. You pay, it is sent to you in the same step.</span></div>
+                {isOlderVersion(item.st) ? <div className="trow stackrow"><span className="muted">Contract</span><span>Listed on Twinseal's older contract version. Buying works the same way; new listings use the current version.</span></div> : null}
             </div>
             <div><div className="lbl">Item address (full)</div><code className="addr">{s.cfg.nft.toString()}</code></div>
             <a href={`${EXPLORER}/${s.cfg.nft.toString()}`} target="_blank" rel="noreferrer">View on Tonviewer</a>

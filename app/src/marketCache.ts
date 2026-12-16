@@ -1,7 +1,6 @@
-import { Address, beginCell, Cell, contractAddress } from '@ton/core';
-import { Sale, SaleState, loadSaleState, storeSaleState, OfferState, loadOfferState, storeOfferState, DealState, loadDealState, storeDealState } from './contracts/Marketplace_Sale';
-import { Offer } from './contracts/Marketplace_Offer';
-import { Deal } from './contracts/Marketplace_Deal';
+import { Address, beginCell, Cell } from '@ton/core';
+import { SaleState, loadSaleState, storeSaleState, OfferState, loadOfferState, storeOfferState, DealState, loadDealState, storeDealState } from './contracts/Marketplace_Sale';
+import { Version, tradeAddress } from './contractVersions';
 import type { ScanGap } from './chain';
 
 /**
@@ -49,12 +48,10 @@ function readStateCell(kind: Kind, boc: string): CachedItem['st'] {
     return { kind, s: loadDealState(s) };
 }
 
-/** The address our registry derives for this trade's (registry, id, terms). */
-export async function derivedAddress(st: CachedItem['st']): Promise<Address> {
-    const init = st.kind === 'sale' ? await Sale.init(st.s.registry, st.s.id, st.s.cfg)
-        : st.kind === 'offer' ? await Offer.init(st.s.registry, st.s.id, st.s.cfg)
-        : await Deal.init(st.s.registry, st.s.id, st.s.cfg);
-    return contractAddress(0, init);
+/** The address our registry derives for this trade's (registry, id, terms), in the contract version
+ *  that registry deploys (ver: 1 before the switch to version 2, see contractVersions.ts). */
+export async function derivedAddress(st: CachedItem['st'], ver: Version = 2): Promise<Address> {
+    return tradeAddress(st.kind, ver, st.s.registry, st.s.id, st.s.cfg);
 }
 
 export function encodeSnapshot(snap: Snapshot, network: string, registry: Address): string {
@@ -88,7 +85,7 @@ export function readGaps(v: unknown): ScanGap[] | null {
 
 /** Reads a saved snapshot back. Returns null if it is missing, from another network or
  *  registry, or damaged. Items that fail the address check are left out. */
-export async function decodeSnapshot(text: string | null, network: string, registry: Address): Promise<Snapshot | null> {
+export async function decodeSnapshot(text: string | null, network: string, registry: Address, ver: Version = 2): Promise<Snapshot | null> {
     if (!text) return null;
     try {
         const j = JSON.parse(text);
@@ -105,7 +102,7 @@ export async function decodeSnapshot(text: string | null, network: string, regis
                 if (seen.has(address.toRawString())) continue;
                 const st = readStateCell(x.k, x.s);
                 if (st.kind !== x.k || !st.s.deployed || !st.s.registry.equals(registry)) { whole = false; continue; }
-                if (!(await derivedAddress(st)).equals(address)) { whole = false; continue; }
+                if (!(await derivedAddress(st, ver)).equals(address)) { whole = false; continue; }
                 seen.add(address.toRawString());
                 items.push({ c: { kind: x.k, address, createdAt: typeof x.t === 'number' && Number.isFinite(x.t) ? x.t : undefined }, st });
             } catch { whole = false; /* skip a damaged entry */ }

@@ -1,0 +1,135 @@
+// PRIVATE until the next contract version is live on mainnet (Kave, 16 Dec 2026).
+// Item 78: the app, keeper and chat server must keep working with trades on the version 1 registry
+// (the first mainnet contracts) after the switch to version 2, and must never take one version's code
+// for the other's registry.
+import { readFileSync } from 'fs';
+import { Address, beginCell, Cell, contractAddress, toNano } from '@ton/core';
+import { Blockchain } from '@ton/sandbox';
+import '@ton/test-utils';
+import { Sale } from '../build/Marketplace/Marketplace_Sale';
+import { Offer } from '../build/Marketplace/Marketplace_Offer';
+import { Deal } from '../build/Marketplace/Marketplace_Deal';
+import { V1_HEX, V1_REGISTRIES, registryVersion, tradeAddress, tradeInit, v1Hash } from '../scripts/contractVersions';
+import { ChainReads, DEAL_CODE_HASHES, SALE_CODE_HASHES, resolveItem, sellerStillHolds } from '../chat-server/src/chain';
+
+const LIVE_V1 = { // what the live mainnet chat server and keeper pinned before the switch (44ce335)
+    sale: '9345e05bbc6fceb38d58bb56212ffa1e7c475d81a1fa5867252fe11e311ecae6',
+    offer: '4c644dbbf72b308faae06d9821b9ddb9211cec3f6fa90711ae40d3d5f9673a93',
+    deal: '9bbe83676f1c1919abe05d7c5356b73640b5f8de3ddf649b1917b631d5c81891',
+};
+const OLD = V1_REGISTRIES[0];
+const NEW = Address.parse('EQCA14o1-VWhS2efqoh_9M1b_A9DtKTuoqfmkn83AbJzwnPi'); // any other address stands in for the new registry
+const a = (n: number) => new Address(0, Buffer.alloc(32, n));
+
+describe('contract versions: the recorded version 1 code', () => {
+    it('is exactly the code the live mainnet contracts run (the pins of 44ce335)', () => {
+        expect(v1Hash('sale')).toBe(LIVE_V1.sale);
+        expect(v1Hash('offer')).toBe(LIVE_V1.offer);
+        expect(v1Hash('deal')).toBe(LIVE_V1.deal);
+        expect(OLD.equals(Address.parse(JSON.parse(readFileSync('config/registry.mainnet.json', 'utf8')).registry))).toBe(true);
+    });
+    it('the app has the same version 1 code as the keeper and chat server', () => {
+        const app = readFileSync('app/src/contractVersions.ts', 'utf8');
+        for (const k of ['sale', 'offer', 'deal'] as const) expect(app).toContain(`${k}: '${V1_HEX[k]}'`);
+        expect(app).not.toContain("from './config'"); // stays importable from tests
+    });
+    it('the app knows the same version 1 registry', () => {
+        expect(readFileSync('app/src/config.ts', 'utf8')).toContain(`'${OLD.toString()}'`);
+    });
+    it('version 2 is the current build and differs from version 1 for every contract', async () => {
+        const Z = a(0);
+        const sc = { $$type: 'SaleConfig' as const, seller: Z, nft: Z, collection: Z, price: 0n, feeBps: 0n, royaltyBps: 0n, royaltyAddr: Z, feeWallet: Z, maxPrice: 0n };
+        const v2 = (await Sale.init(Z, 0n, sc)).code.hash().toString('hex');
+        expect(SALE_CODE_HASHES[v2]).toBe(2);
+        expect(SALE_CODE_HASHES[LIVE_V1.sale]).toBe(1);
+        expect(DEAL_CODE_HASHES[LIVE_V1.deal]).toBe(1);
+        expect(v2).not.toBe(LIVE_V1.sale);
+    });
+});
+
+describe('contract versions: which registry deploys which code', () => {
+    it('the version 1 registry is version 1 before and after the switch; the configured new one is version 2; others are nobody', () => {
+        expect(registryVersion(OLD, OLD)).toBe(1);   // before the switch the build still points at it
+        expect(registryVersion(OLD, NEW)).toBe(1);   // after: its trades still run
+        expect(registryVersion(NEW, NEW)).toBe(2);
+        expect(registryVersion(a(7), NEW)).toBe(null);
+    });
+    it('a trade address depends on the version: version 1 terms never give the version 2 address', async () => {
+        const cfg = { $$type: 'OfferConfig' as const, buyer: a(1), nft: a(2), collection: a(3), price: toNano('1'), feeBps: 0n, royaltyBps: 0n, royaltyAddr: a(1), feeWallet: a(1), expiry: 100n };
+        expect((await tradeAddress('offer', 1, OLD, 5n, cfg)).equals(await tradeAddress('offer', 2, OLD, 5n, cfg))).toBe(false);
+    });
+});
+
+describe('contract versions: a version 1 contract reads with the current wrappers', () => {
+    // The getters and stored data are unchanged, so the current wrapper reads an old contract's state.
+    for (const kind of ['sale', 'offer', 'deal'] as const) {
+        it(`${kind}: deployed from the version 1 code, getState answers and the address is the version 1 one`, async () => {
+            const chain = await Blockchain.create();
+            const reg = await chain.treasury('registry');
+            const cfg: any = kind === 'sale'
+                ? { $$type: 'SaleConfig', seller: a(1), nft: a(2), collection: a(3), price: toNano('5'), feeBps: 0n, royaltyBps: 0n, royaltyAddr: a(1), feeWallet: a(4), maxPrice: toNano('500') }
+                : kind === 'offer'
+                ? { $$type: 'OfferConfig', buyer: a(1), nft: a(2), collection: a(3), price: toNano('5'), feeBps: 0n, royaltyBps: 0n, royaltyAddr: a(1), feeWallet: a(4), expiry: 2000000000n }
+                : { $$type: 'DealConfig', seller: a(1), buyer: a(5), nft: a(2), collection: a(3), price: toNano('5'), fee: 0n, royaltyBps: 0n, royaltyAddr: a(1), feeWallet: a(4), expiry: 2000000000n };
+            const init = await tradeInit(kind, 1, reg.address, 9n, cfg);
+            const addr = contractAddress(0, init);
+            expect(addr.equals(await tradeAddress(kind, 1, reg.address, 9n, cfg))).toBe(true);
+            // Deploy it exactly as the registry does: StateInit + a message from the registry (any body).
+            await reg.send({ to: addr, value: toNano('1'), init, body: beginCell().storeUint(0, 32).storeStringTail('deploy').endCell(), bounce: false });
+            const c = kind === 'sale' ? chain.openContract(Sale.fromAddress(addr)) : kind === 'offer' ? chain.openContract(Offer.fromAddress(addr)) : chain.openContract(Deal.fromAddress(addr));
+            const st: any = await (c as any).getState();
+            expect(st.registry.equals(reg.address)).toBe(true);
+            expect(st.id).toBe(9n);
+            expect(st.cfg.nft.equals(a(2))).toBe(true);
+            expect((await chain.getContract(addr)).accountState?.type).toBe('active');
+            const code = (await chain.getContract(addr)).accountState as any;
+            expect(Cell.fromBoc(code.state.code.toBoc())[0].hash().toString('hex')).toBe(LIVE_V1[kind]);
+        });
+    }
+});
+
+describe('contract versions: chat server', () => {
+    const COL = a(30);
+    const fake = () => {
+        const nfts = new Map<string, any>(), codes = new Map<string, string>(), sales = new Map<string, any>(), deals = new Map<string, any>();
+        const reads: ChainReads = {
+            nftData: async (x) => nfts.get(x.toRawString()) ?? null,
+            nftAddressByIndex: async () => a(20),
+            codeHash: async (x) => codes.get(x.toRawString()) ?? null,
+            saleState: async (x) => sales.get(x.toRawString()) ?? null,
+            dealState: async (x) => deals.get(x.toRawString()) ?? null,
+            publicKey: async () => null,
+        };
+        return { nfts, codes, sales, deals, reads };
+    };
+    const sellerCfg = { $$type: 'SaleConfig' as const, seller: a(10), nft: a(20), collection: COL, price: toNano('5'), feeBps: 0n, royaltyBps: 0n, royaltyAddr: a(10), feeWallet: a(11), maxPrice: toNano('500') };
+    const list = async (f: ReturnType<typeof fake>, ver: 1 | 2, registry: Address, codeVer: 1 | 2 = ver) => {
+        const at = await tradeAddress('sale', ver, registry, 1n, sellerCfg);
+        f.codes.set(at.toRawString(), codeVer === 1 ? LIVE_V1.sale : Object.keys(SALE_CODE_HASHES).find((h) => SALE_CODE_HASHES[h] === 2)!);
+        f.sales.set(at.toRawString(), { registry, id: 1n, cfg: sellerCfg, deployed: true, active: true, closed: false, nftTo: null, price: sellerCfg.price });
+        f.nfts.set(a(20).toRawString(), { index: 1n, collection: COL, owner: at });
+        return at;
+    };
+    const chat = { nft: a(20).toRawString(), seller: a(10).toRawString(), buyer: a(12).toRawString() };
+    it('after the switch, a seller with an open listing on the version 1 registry still counts as holding the item', async () => {
+        const f = fake(); await list(f, 1, OLD);
+        expect(await sellerStillHolds(f.reads, chat, NEW)).toBe(true);
+        const r = await resolveItem(f.reads, a(20).toString(), { registry: NEW, collections: [COL] });
+        expect(r.seller).toBe(a(10).toRawString());
+    });
+    it('a version 2 listing on the configured registry counts', async () => {
+        const f = fake(); await list(f, 2, NEW);
+        expect(await sellerStillHolds(f.reads, chat, NEW)).toBe(true);
+    });
+    it('version 1 code claiming the new registry, or version 2 code claiming the old one, is refused', async () => {
+        const f1 = fake(); await list(f1, 1, NEW, 1);
+        expect(await sellerStillHolds(f1.reads, chat, NEW)).toBe(false);
+        const f2 = fake(); await list(f2, 2, OLD, 2);
+        expect(await sellerStillHolds(f2.reads, chat, NEW)).toBe(false);
+        await expect(resolveItem(f2.reads, a(20).toString(), { registry: NEW, collections: [COL] })).rejects.toThrow('Could not confirm this listing');
+    });
+    it('a registry that is neither is refused', async () => {
+        const f = fake(); await list(f, 2, a(99));
+        expect(await sellerStillHolds(f.reads, chat, NEW)).toBe(false);
+    });
+});

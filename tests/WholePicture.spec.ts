@@ -3,22 +3,30 @@ import { readFileSync } from 'fs';
 import { Address } from '@ton/core';
 import { Offer } from '../build/Marketplace/Marketplace_Offer';
 import { Deal } from '../build/Marketplace/Marketplace_Deal';
-import { DEAL_CODE_HASH } from '../chat-server/src/chain';
+import { DEAL_CODE_HASH, DEAL_CODE_HASHES } from '../chat-server/src/chain';
+import { v1Hash } from '../scripts/contractVersions';
 
 const Z = new Address(0, Buffer.alloc(32));
 const keeper = readFileSync(__dirname + '/../scripts/keeper.ts', 'utf8');
-const pin = (k: string) => (keeper.match(new RegExp(`${k}: '([0-9a-f]{64})'`)) || [])[1];
+const pins = (v: 1 | 2) => {
+    const line = (keeper.match(new RegExp(`\\n    ${v}: \\{ offer: '([0-9a-f]{64})', deal: '([0-9a-f]{64})' \\}`)) || []);
+    return { offer: line[1], deal: line[2] };
+};
 
 describe('whole picture: keeper, chat server and build agree on the contract code', () => {
-    it('the keeper pins the Offer and Deal code it is built with, and the Deal pin is the chat server\'s', async () => {
+    it('the keeper pins the Offer and Deal code it is built with (version 2) and the recorded version 1 code, and the Deal pins are the chat server\'s', async () => {
         const offer = await Offer.fromInit(Z, 0n, { $$type: 'OfferConfig', buyer: Z, nft: Z, collection: Z, price: 0n, feeBps: 0n, royaltyBps: 0n, royaltyAddr: Z, feeWallet: Z, expiry: 0n });
         const deal = await Deal.fromInit(Z, 0n, { $$type: 'DealConfig', seller: Z, buyer: Z, nft: Z, collection: Z, price: 0n, fee: 0n, royaltyBps: 0n, royaltyAddr: Z, feeWallet: Z, expiry: 0n });
-        expect(pin('offer')).toBe(offer.init!.code.hash().toString('hex'));
-        expect(pin('deal')).toBe(deal.init!.code.hash().toString('hex'));
-        expect(pin('deal')).toBe(DEAL_CODE_HASH);
+        expect(pins(2).offer).toBe(offer.init!.code.hash().toString('hex'));
+        expect(pins(2).deal).toBe(deal.init!.code.hash().toString('hex'));
+        expect(pins(2).deal).toBe(DEAL_CODE_HASH);
+        expect(pins(1).offer).toBe(v1Hash('offer'));
+        expect(pins(1).deal).toBe(v1Hash('deal'));
+        expect(DEAL_CODE_HASHES[pins(1).deal]).toBe(1);
+        expect(DEAL_CODE_HASHES[pins(2).deal]).toBe(2);
     });
     it('the keeper stops red when the built code is not the pinned code', () => {
-        expect(keeper).toMatch(/hashes\.offer !== PINNED_CODE_HASHES\.offer \|\| hashes\.deal !== PINNED_CODE_HASHES\.deal\)[\s\S]{0,300}process\.exit\(1\)/);
+        expect(keeper).toMatch(/hashes\.offer !== PINNED_CODE_HASHES\[version\]\.offer \|\| hashes\.deal !== PINNED_CODE_HASHES\[version\]\.deal\)[\s\S]{0,300}process\.exit\(1\)/);
     });
 });
 

@@ -91,8 +91,8 @@ describe('part 12: NFT and market reads', () => {
         expect(c).toContain('!m.init?.code || !m.init.data) continue;');
         const a = src('app/src/App.tsx');
         expect(a).toContain('scanRegistry(40, newestLt.current, scanGaps.current)');
-        expect(a).toContain('if (!missed) { newestLt.current = scan.newestLt; scanGaps.current = scan.gaps; }');
-        expect(a).toContain('if (!scan.complete) setError(');
+        expect(a).toMatch(/if \(!missed\) \{\s*newestLt\.current = scan\.newestLt; scanGaps\.current = scan\.gaps;\s*for \(const o of older\) legacyScan\.current\.set/);
+        expect(a).toContain('if (!scan.complete || older.some((o) => !o.res.complete)) setError(');
         expect(a).toContain('scanGaps.current = snap.gaps ?? [];');
     });
     it('saved gaps are checked field by field', () => {
