@@ -40,7 +40,7 @@ export function RescueSection({ act, canAct }: { act: (m: TxMessage) => void; ca
     // Each check has a number: an answer for an earlier input never lands after the input changed (8-AI review of item 78).
     const seq = useRef(0);
     const tA = parse(trade), toA = parse(to), iA = item.trim() ? parse(item) : null;
-    const reset = () => { seq.current++; setRes(null); setErr(''); setTo(''); setConfirm(''); };
+    const reset = () => { seq.current++; setBusy(false); setRes(null); setErr(''); setTo(''); setConfirm(''); };
     const check = async () => {
         const n = ++seq.current;
         setErr(''); setRes(null);
