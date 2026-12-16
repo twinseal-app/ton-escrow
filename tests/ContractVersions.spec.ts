@@ -26,7 +26,18 @@ describe('contract versions: the recorded version 1 code', () => {
         expect(v1Hash('sale')).toBe(LIVE_V1.sale);
         expect(v1Hash('offer')).toBe(LIVE_V1.offer);
         expect(v1Hash('deal')).toBe(LIVE_V1.deal);
-        expect(OLD.equals(Address.parse(JSON.parse(readFileSync('config/registry.mainnet.json', 'utf8')).registry))).toBe(true);
+        // Before the switch the old registry is the configured one; after it, it must be listed as retired
+        // (so the keeper still closes its expired offers and deals).
+        const cfg = JSON.parse(readFileSync('config/registry.mainnet.json', 'utf8'));
+        const known = [cfg.registry, ...(cfg.retired ?? [])].map((x: string) => Address.parse(x));
+        expect(known.some((x) => x.equals(OLD))).toBe(true);
+    });
+    it('the keeper also sweeps every retired registry, each with its own saved state', () => {
+        const y = readFileSync('.github/workflows/keeper.yml', 'utf8');
+        expect(y).toContain('- name: Sweep older registries');
+        expect(y).toMatch(/REGISTRY="\$old" STATE_FILE="keeper-state-old\$n\.json"/);
+        expect(y.match(/path: keeper-state\*\.json/g)?.length).toBe(2);
+        expect(y).toContain("hashFiles('keeper-state*.json')");
     });
     it('the app has the same version 1 code as the keeper and chat server', () => {
         const app = readFileSync('app/src/contractVersions.ts', 'utf8');
