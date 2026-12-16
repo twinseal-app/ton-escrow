@@ -6,6 +6,7 @@ import '@ton/test-utils';
 import { storeNftTransfer, TestNft } from '../build/TestNft/TestNft_TestNft';
 import { Deal } from '../build/Marketplace/Marketplace_Deal';
 import { Sale } from '../build/Marketplace/Marketplace_Sale';
+import { Marketplace } from '../build/Marketplace/Marketplace_Marketplace';
 import { setup, createSale, createDeal, createOffer, transferNft, deployNft, Env, TRADE_GAS } from './helpers';
 
 const giveToStranger = (env: Env) => env.nft.send(env.seller.getSender(), { value: toNano('0.1') }, {
@@ -177,6 +178,41 @@ describe('8-AI review round 1 follow-ups', () => {
         expect((await sale.getState()).closed).toBe(false);
         await rescue(env, sale.address, env.nft.address, env.seller.address);
         expect(await env.nft.getOwner()).toEqualAddress(env.seller.address);
+    });
+
+    it('Perplexity r2: a rescue racing a real deposit closes the listing, so the late notification cannot make it buyable', async () => {
+        const { sale } = await createSale(env, toNano('5'));
+        const body = beginCell().store(storeNftTransfer({
+            $$type: 'NftTransfer', queryId: 1n, newOwner: sale.address, responseDestination: env.seller.address,
+            customPayload: null, forwardAmount: toNano('0.05'), forwardPayload: beginCell().storeUint(0, 1).asSlice(),
+        })).endCell();
+        // The seller's real deposit: the NFT now belongs to the Sale, its notification is held back.
+        const it = await env.chain.sendMessageIter(internal({ from: env.seller.address, to: env.nft.address, value: toNano('0.2'), body }));
+        let notice: any = null;
+        for (;;) {
+            const r = await it.next(); if (r.done) break;
+            const t: any = r.value;
+            for (const m of t.outMessages.values()) {
+                if (m.info.type === 'internal' && m.info.dest.equals(sale.address) && m.info.src.equals(env.nft.address)) notice = m;
+            }
+            if (notice) break;
+        }
+        expect(notice).not.toBeNull();
+        const c2 = await Blockchain.create(); await c2.loadFrom(env.chain.snapshot()); c2.now = env.chain.now;
+        env.chain = c2;
+        env.owner = await c2.treasury('owner'); env.seller = await c2.treasury('seller'); env.buyer = await c2.treasury('buyer');
+        env.market = c2.openContract(Marketplace.fromAddress(env.market.address));
+        env.nft = c2.openContract(TestNft.fromAddress(env.nft.address));
+        const s2 = c2.openContract(Sale.fromAddress(sale.address));
+        // The rescue lands first.
+        await rescue(env, sale.address, env.nft.address, env.seller.address);
+        expect(await env.nft.getOwner()).toEqualAddress(env.seller.address);
+        expect((await s2.getState()).closed).toBe(true);
+        // Then the late notification: it can't activate the closed listing.
+        await c2.sendMessage(notice);
+        expect((await s2.getState()).active).toBe(false);
+        const buy = await s2.send(env.buyer.getSender(), { value: toNano('5') + TRADE_GAS }, { $$type: 'Buy', queryId: 0n, expectedPrice: toNano('5') });
+        expect(buy.transactions).toHaveTransaction({ to: sale.address, success: false });
     });
 
     it('ChatGPT r1: an ACTIVE listing\'s NFT can never be rescued', async () => {

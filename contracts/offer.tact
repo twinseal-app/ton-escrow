@@ -54,6 +54,10 @@ contract Offer {
             // sender, same receiver). This also releases the lock of an NFT that never
             // sends Excesses (8-AI review round 1, Perplexity F9/F3). A late receipt of
             // the old send can't clear a newer one: Excesses checks the current seq.
+            // KNOWN LIMIT (8-AI round 2, ChatGPT): this needs our code to run. If an NFT
+            // that never sends Excesses is ALSO sent back with a forward too small to buy
+            // any gas, no code runs, the lock stays and the NFT stays here; that double
+            // fault is documented, not handled.
             self.returningTo = null;
         }
         if (ctx.sender == self.cfg.nft && self.deployed && !self.closed && now() < self.cfg.expiry) {

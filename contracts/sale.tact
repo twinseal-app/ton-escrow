@@ -72,6 +72,10 @@ contract Sale {
             // sender, same receiver). This also releases the lock of an NFT that never
             // sends Excesses (8-AI review round 1, Perplexity F9/F3). A late receipt of
             // the old send can't clear a newer one: Excesses checks the current seq.
+            // KNOWN LIMIT (8-AI round 2, ChatGPT): this needs our code to run. If an NFT
+            // that never sends Excesses is ALSO sent back with a forward too small to buy
+            // any gas, no code runs, the lock stays and the NFT stays here; that double
+            // fault is documented, not handled.
             self.returningTo = null;
         }
         if (ctx.sender == self.cfg.nft && self.deployed && !self.active && !self.closed && msg.prevOwner == self.cfg.seller) {
@@ -271,6 +275,16 @@ contract Sale {
             // arrived with no (or an unpaid) notification forever (8-AI round 1, ChatGPT).
             // Never while active: then cfg.nft is the seller's live deposit.
             require(!self.active && self.strayFrom == null && self.owedTo == null, "Not a stray");
+            if (!self.closed) {
+                // Rescuing from an open listing CLOSES it (8-AI round 2, Perplexity): the
+                // seller's real deposit may be on its way with its notification still in
+                // flight (different senders, no order). Closed, that late notification can
+                // never activate a listing whose NFT has gone, so nobody can Buy nothing.
+                self.closed = true;
+                sendNftWithValue(msg.nft, msg.queryId, msg.to);
+                refundRest(self.cfg.seller, "Listing closed");
+                return;
+            }
         }
         sendNftWithValue(msg.nft, msg.queryId, msg.to);
     }
