@@ -15,7 +15,55 @@ change went live. Days with no security change are left out. Each entry is short
 sections further down. Rules for this log: only facts, nothing called "audited" or "fully secure", and no details
 of a weakness until it is fixed. Twinseal's contracts have **not** had a professional audit yet.
 
+### 19 Dec 2026
+- **Website on its own database.** The website's visitor and .ton-check counters moved to a database of their own,
+  apart from deal chat's, so heavy use of the website can't use up the chat's database. Numbers from before the
+  move are carried over by the daily clean-up. Test: `tests/SiteVisits.spec.ts`.
+- **Locked chat: the owner's early test history.** Each person's app re-checks the other person's whole list of
+  device keys under today's rules. The only lists made before those rules (the device-removal limits from the
+  14-16 Dec review, and wallet approvals naming the old address twinseal.pages.dev from before the 17 Dec move)
+  are the owner's 4 test wallets, which had locked chat early; they stopped with a safety warning. Their history
+  up to the point already posted on the blockchain in daily key check #1 (18 Dec 2026) is now replayed without
+  those two later rules, and nothing else: the exact wallets and the last step of each are written in the code
+  (`LEGACY_HISTORY` in `app/src/e2ee/keylog.ts`), so anyone can compare them with check #1. Any newer step, and
+  every other wallet, gets today's rules in full. Old-address approvals also count only if the wallet signed them
+  before the move (tests in `tests/E2eePeer.spec.ts`).
+- **Locked chat test copy closed.** The test copy of the app used during the phone tests (a preview address on
+  twinseal.pages.dev) can no longer talk to the chat server: only the live app's addresses are allowed
+  (`FRONTEND_ORIGINS` in `chat-server/wrangler.toml`, test in `tests/LockedChatSwitch.spec.ts`).
+
+### 17 Dec 2026
+- **Locked chat for everyone.** End-to-end encrypted deal chat ("locked chat", design in
+  `docs/E2EE_CHAT_DESIGN.md`) is switched on for all users (server `E2EE = "1"`, app switch in
+  `config/locked-chat.json`). Once both people in a chat turn it on with their wallets, new messages are sealed on
+  their own devices and the server cannot read them. Device removals are 0.01 GRAM transactions from the person's
+  own wallet to the fee wallet, and a daily fingerprint (Merkle root) of every wallet's key list is posted on the
+  blockchain from a separate publisher wallet, so a swapped key can be caught. Tested on real devices (two Android
+  phones, an iPhone, Telegram Web and Telegram Desktop, Tonkeeper and My Wallet; item 66) and read line by line by
+  eight AIs until all agreed (item 67). **Not independently audited yet.** Older messages: from 4 Jan 2027 the
+  server seals each chat's older messages to the people in it and deletes the readable copies; after that the
+  owner deletes the server key (`MSG_KEY`). Until then, and in chats where someone has not turned locked chat on,
+  the server can technically read messages. No forward secrecy, on purpose: chat history is dispute evidence.
+- **App on its own address.** The app moved to https://app.twinseal.app, on the twinseal.app domain Twinseal owns;
+  opening the old address https://twinseal.pages.dev forwards there. Wallets now sign chat sign-in proofs for
+  app.twinseal.app, and the chat server accepts only that domain. The TON Connect file that wallets read stays on
+  the old address so the domain's bot protection can never block a wallet from reading it.
+- **App build tool updated.** Vite, the tool that builds the Mini App, moved to version 6.4, which fixes published
+  problems in its developer server (they affected developers' computers, not the live app). GitHub's library
+  warnings switched on yesterday were all checked; the remaining ones are in developer-only tools or wait for a fix
+  from the library's makers, and are watched.
+
 ### 16 Dec 2026
+- **Website on its own address.** The website moved to https://twinseal.app, a domain Twinseal owns (the app itself
+  stays at twinseal.pages.dev for now). The old website address and www.twinseal.app forward there. On top of the
+  existing overall limit, each visitor (by IP address) can now run at most 5 .ton checks per 10 seconds; faster
+  requests are blocked for 10 seconds, so one visitor can't use up the check's blockchain lookups for everyone.
+  Cloudflare's Bot Fight Mode is switched on for twinseal.app, which challenges known bad bots. The website's .ton
+  check also has its own blockchain-service (toncenter) key now, separate from the one the app and deal chat use,
+  so heavy use of the check can't use up the app's lookups. Tests: `tests/SiteCounter.spec.ts` ("own domain").
+- **Helper bot's wallet words locked to the main branch.** The secret words of the mainnet helper bot's wallet now
+  live only in a protected GitHub environment that only jobs from the main branch can use; the old copy that any
+  job in the repository could read was deleted. The first run after the move opened the right wallet.
 - **Code repository settings.** The main branch (the code the live app and helper bot run) is now protected: it
   can't be deleted or have its history rewritten, and every change must go through a pull request. GitHub's secret
   scanning with push protection (blocks a key or password from being pushed into the public code by mistake) and
@@ -285,7 +333,7 @@ same rules as above.
 | Fee wallet | Separate wallet `UQA9glRQICLj3BXhg82VIPIs2GoKqXbPTeyNIu3C_DQi84MW` |
 | Limits | 500 GRAM per trade; 0% fees during the beta (set by multisig order #2) |
 | Earlier registry | `EQDgx_VvK8KsGBJ3w3safD1H8DPZp-uwK7gHbEanMwoW2_mR` paused by multisig order #3. It never held a trade |
-| App | `https://twinseal.pages.dev`, its own origin with nothing else published on it |
+| App | `https://app.twinseal.app` (since 17 Dec 2026; `https://twinseal.pages.dev` forwards there), its own origin with nothing else published on it |
 
 ## Mainnet smoke test (Dec 5, 2026)
 
@@ -543,7 +591,7 @@ Owner steps before (b): a separate toncenter API key used only by the chat serve
 
 Accepted risks (written down, not fixed):
 - **Look-alike sites (TON Connect proof relay).** A fake site can still get a wallet to sign our sign-in code. Since C2 it needs two such signatures 24 hours apart, and the wallet's current account is warned in between. Chat can never move GRAM or items.
-- **Not end-to-end encrypted.** Whoever runs the server (or has the database plus the `MSG_KEY` secret) can read messages. The app says so.
+- **Not end-to-end encrypted** (until 17 Dec 2026; see locked chat in the security updates). Whoever runs the server (or has the database plus the `MSG_KEY` secret) can read messages that are not locked. The app says so.
 - **24-hour Telegram login.** Telegram's signed login data stays valid 24 h (`INIT_DATA_MAX_AGE`). With logs off, the remaining places to steal it are the person's own device or Telegram itself.
 - **Shared toncenter key.** The chat server uses the app's toncenter key, which is built into the public app, so anyone can use up its rate limit without our server. A separate key for the chat server is an owner step.
 - **Free plan capacity.** Cloudflare's free plan (100,000 requests a day, 10 ms CPU per request, D1 limits) can be used up by someone with many Telegram accounts. Then chat stops until 00:00 UTC; trades are not affected. The $5 Workers Paid plan is recommended before opening chat to everyone.
@@ -628,7 +676,7 @@ together, each argued over until all eight agreed (finished 16 Dec 2026). This i
 | W-2 | Low | The free .ton check had no limit of its own: anyone could send endless made-up names, each costing up to 5 blockchain requests with the website's key, and so slow the check and anything sharing that key | Fixed: at most 40 fresh lookups a minute and 5,000 a day for the whole site; cached answers unlimited; a plain "try again in a few minutes" page (not cached, not counted); counters hold no names. The chat server's daily clean-up deletes old day counters. Tests: `tests/SiteCheck.spec.ts`, `tests/SiteVisits.spec.ts` |
 | W-3 | Low | GitHub jobs that hold a wallet's secret words (helper bot, daily key check, testnet deploy) ran libraries' own install scripts in the same job | Fixed: `npm ci --ignore-scripts` (checked: the contract build, ts-node and tsx all work without them). A test checks every such job, that no workflow runs fork code with secrets, and that every action is pinned to a commit. Test: `tests/WorkflowSafety.spec.ts` |
 | W-4 | Info | The public trade counter counts any completed trade, so someone could raise it by trading with themselves (it costs network fees) | Accepted: the website already says "A start, not proof" and that the count includes our own test trades |
-| W-5 | Info | The website's visitor and check counters share the chat server's database | Accepted for now: the website code only adds to its own counters, with fixed queries, and both are deployed from the same reviewed code. A separate database is an option later |
+| W-5 | Info | The website's visitor and check counters share the chat server's database | Fixed 19 Dec 2026: the website has its own database (`twinseal-site`); the chat server only reads it for the owner's numbers |
 | W-6 | High | Offers trusted the collection an item reports about itself (or the one a listing names): a copy claiming a vetted collection showed as "Twinseal-verified" on the offer confirm screen | Fixed: `confirmedCollection` asks the collection (`get_nft_address_by_index`); only a confirmed item is labelled verified, the offer uses the item's real collection, anything else gets the unverified tick box. Same for the deposit confirm screen. Test: `tests/OfferVerify.spec.ts` |
 | W-7 | Medium | Sell step 4 could pick an older, unfinished listing of the same item (maybe at another price) and lock the item into it; the lock screen did not show the price | Fixed: only the listing with this flow's price, created after signature 1; "Listing price" line on every lock screen. Test: `tests/OfferVerify.spec.ts` |
 | W-8 | Medium | Chat "Start escrow" used the newest proposal, which could change just before a tap, and also used proposals flagged as from a removed device or out of order (whose warnings were not shown on proposal cards) | Fixed: flagged proposals are never used and show their warning; the button waits 3 s after the price changes; buyers are warned when the price is above the listing. Test: `tests/OfferVerify.spec.ts` |
