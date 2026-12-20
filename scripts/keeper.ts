@@ -10,6 +10,7 @@ import { openBotWallet, rpc } from './wallet';
 import { Gap, Sent, envNumber, ghText, parseState, sendDue } from './keeperState';
 import { Offer, storeCloseOffer } from '../build/Marketplace/Marketplace_Offer';
 import { Deal, storeDealClose } from '../build/Marketplace/Marketplace_Deal';
+import { Version, registryVersion, tradeAddress, v1Hash } from './contractVersions';
 
 const NETWORK = process.env.NETWORK ?? 'testnet';
 // Part 24 review: a typo must not silently pick the other network's endpoint.
@@ -23,24 +24,35 @@ const RUN_ONCE = process.env.RUN_ONCE === '1';
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const Z = new Address(0, Buffer.alloc(32));
-/** Code hashes of the Offer and Deal contracts the live registry deploys (the Deal one is the same pin the
- *  chat server uses). If the contract source changes without a new registry, the keeper would find nothing
- *  and still finish green, so a mismatch stops the run red instead (whole-picture review, W-7). */
-export const PINNED_CODE_HASHES = {
-    offer: '4c644dbbf72b308faae06d9821b9ddb9211cec3f6fa90711ae40d3d5f9673a93',
-    deal: '9bbe83676f1c1919abe05d7c5356b73640b5f8de3ddf649b1917b631d5c81891',
+/** Code hashes of the Offer and Deal contracts each contract version deploys (the Deal ones are the same
+ *  pins the chat server uses). Version 1: the first mainnet registry, whose trades keep running until they
+ *  finish; version 2: the current build. If the contract source changes without a new registry, the keeper
+ *  would find nothing and still finish green, so a mismatch stops the run red instead (whole-picture review, W-7). */
+export const PINNED_CODE_HASHES: Record<Version, { offer: string; deal: string }> = {
+    1: { offer: '4c644dbbf72b308faae06d9821b9ddb9211cec3f6fa90711ae40d3d5f9673a93', deal: '9bbe83676f1c1919abe05d7c5356b73640b5f8de3ddf649b1917b631d5c81891' },
+    2: { offer: '3dc6f26bf3838176909514d4f0f00619c4b15149e3fb408541f6c3695060d3d5', deal: 'b627114a20ab0d60a9f5f6b5201ad1c6067f243dc638915b47c85616a722dd53' },
 };
-async function codeHashes() {
+// The code version this keeper's registry deploys (a version 1 registry is still swept after the switch).
+const version: Version = registryVersion(registry, registry)!;
+// A sweep of an older registry (keeper.yml "Sweep older registries") only for a known version 1 registry: any
+// other address in the "retired" list would be read as current code and find nothing (8-AI review of item 78).
+if (process.env.OLDER_SWEEP === '1' && version !== 1) {
+    const m = `${registry.toString()} is listed as an older registry but is not a known version 1 registry. Remove it from "retired".`;
+    console.log(process.env.GITHUB_ACTIONS ? `::error::${ghText(m)}` : m);
+    process.exit(1);
+}
+async function codeHashes(ver: Version) {
+    if (ver === 1) return { offer: v1Hash('offer'), deal: v1Hash('deal') };
     const offer = await Offer.fromInit(Z, 0n, { $$type: 'OfferConfig', buyer: Z, nft: Z, collection: Z, price: 0n, feeBps: 0n, royaltyBps: 0n, royaltyAddr: Z, feeWallet: Z, expiry: 0n });
     const deal = await Deal.fromInit(Z, 0n, { $$type: 'DealConfig', seller: Z, buyer: Z, nft: Z, collection: Z, price: 0n, fee: 0n, royaltyBps: 0n, royaltyAddr: Z, feeWallet: Z, expiry: 0n });
     return { offer: offer.init!.code.hash().toString('hex'), deal: deal.init!.code.hash().toString('hex') };
 }
 
-/** True only if `addr` is the contract this registry deploys for the registry, id and terms it reports. */
+/** True only if `addr` is the contract this registry deploys for the registry, id and terms it reports
+ *  (in the code version this registry deploys). */
 async function genuine(kind: 'offer' | 'deal', addr: Address, st: { registry: Address; id: bigint; cfg: any }): Promise<boolean> {
     if (!st.registry.equals(registry)) return false;
-    const c = kind === 'offer' ? await Offer.fromInit(st.registry, st.id, st.cfg) : await Deal.fromInit(st.registry, st.id, st.cfg);
-    return c.address.equals(addr);
+    return (await tradeAddress(kind, version, st.registry, st.id, st.cfg)).equals(addr);
 }
 
 const done = new Set<string>();   // closed contracts, never checked again
@@ -181,14 +193,14 @@ function warn(m: string) { console.log(process.env.GITHUB_ACTIONS ? `::warning::
 
 async function main() {
     const bot = await openBotWallet(client, process.env.KEEPER_MNEMONIC!, NETWORK !== 'mainnet', rpc);
-    console.log(`Keeper wallet ${bot.address} (${bot.version}) on ${NETWORK}; registry ${registry.toString()}`);
+    console.log(`Keeper wallet ${bot.address} (${bot.version}) on ${NETWORK}; registry ${registry.toString()} (contract version ${version})`);
     // Each close costs well under 0.05 GRAM; warn early so the owner can top up.
     if (bot.balance < toNano('0.5')) {
         const m = `Keeper wallet ${bot.address} on ${NETWORK} is low: ${Number(bot.balance) / 1e9} GRAM. Top it up (about 2 GRAM).`;
         warn(m);
     }
-    const hashes = await codeHashes();
-    if (hashes.offer !== PINNED_CODE_HASHES.offer || hashes.deal !== PINNED_CODE_HASHES.deal) {
+    const hashes = await codeHashes(version);
+    if (hashes.offer !== PINNED_CODE_HASHES[version].offer || hashes.deal !== PINNED_CODE_HASHES[version].deal) {
         const m = 'The Offer/Deal contract code built here is not the code the live registry deploys. Update PINNED_CODE_HASHES only together with a new registry.';
         if (process.env.GITHUB_ACTIONS) console.log(`::error::${ghText(m)}`);
         console.error(m);

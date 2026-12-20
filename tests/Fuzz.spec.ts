@@ -14,6 +14,7 @@ function rng(seed: number) {
     };
 }
 const pick = <T>(r: () => number, xs: T[]) => xs[Math.floor(r() * xs.length)];
+const ctx0 = (run: number, price: bigint, log: string[]) => `run ${run} price ${price} steps ${log.join(',')}`;
 
 async function balances(env: Env, extra: Address[] = []) {
     const addrs = [env.seller, env.buyer, env.stranger, env.feeWallet, env.royaltyWallet].map((t) => t.address).concat(extra);
@@ -64,10 +65,16 @@ describe('Invariant fuzzing', () => {
                 env.chain.now = env.chain.now! + 73 * 3600;
                 await deal.send(env.stranger.getSender(), { value: toNano('0.05') }, { $$type: 'DealClose', queryId: 0n });
             }
-            // Recovery: if the NFT is still in the closed deal (sent without a
-            // notification), the seller pulls it back with RetryDelivery.
+            // Recovery: if the NFT is still in the closed deal, anyone may pull what the deal
+            // still owes. An NFT sent without a notification is owed to nobody (Fix B): only the
+            // registry owner can return it, to its sender (here always the seller).
             if ((await env.nft.getOwner()).equals(deal.address)) {
                 await deal.send(env.seller.getSender(), { value: toNano('0.1') }, { $$type: 'RetryDelivery', queryId: 0n });
+            }
+            if ((await env.nft.getOwner()).equals(deal.address)) {
+                if (!log.includes('depositSilent')) throw new Error('NFT owed to nobody without a silent send: ' + ctx0(run, price, log));
+                if ((await deal.getOwedTo()) !== null) throw new Error('NFT still owed but not delivered: ' + ctx0(run, price, log));
+                await env.market.send(env.owner.getSender(), { value: toNano('0.1') }, { $$type: 'RescueStrayVia', target: deal.address, queryId: 0n, nft: env.nft.address, to: env.seller.address });
             }
             const st = await deal.getState();
             const owner = await env.nft.getOwner();

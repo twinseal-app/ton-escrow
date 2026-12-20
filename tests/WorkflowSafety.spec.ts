@@ -37,7 +37,7 @@ describe('GitHub workflows (security review 13 Dec 2026)', () => {
         const loop = k.slice(k.indexOf('async function sweepOne('), k.indexOf('bot.send('));
         expect(loop).toContain('await genuine(kind, addr, st)');
         expect(k).toMatch(/if \(!st\.registry\.equals\(registry\)\) return false;/);
-        expect(k).toMatch(/Offer\.fromInit\(st\.registry, st\.id, st\.cfg\)/);
+        expect(k).toMatch(/tradeAddress\(kind, version, st\.registry, st\.id, st\.cfg\)\)\.equals\(addr\)/);
         expect(k).toContain('doneLt > BigInt(last.lt)');
     });
 

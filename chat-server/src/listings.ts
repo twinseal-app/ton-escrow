@@ -12,8 +12,8 @@
 //
 // Like the chat, this can never move GRAM or items: no wallet, no keys, read-only blockchain access.
 import { Address, contractAddress, toNano } from '@ton/core';
-import { Sale } from '../../build/Marketplace/Marketplace_Sale';
-import { ChainReads, ChainUnavailable, SALE_CODE_HASH } from './chain';
+import { ChainReads, ChainUnavailable, saleHashFor } from './chain';
+import { registryVersion, tradeAddress } from '../../scripts/contractVersions';
 
 // ---------- kinds of items (shared with the sales recap: items.ts) ----------
 import { KIND, KIND_WORD, itemLabel, kindOf, gram } from './items';
@@ -181,7 +181,7 @@ async function scan(d: RunDeps, t: number): Promise<number> {
         const kind = await tradeKind(x.codeHash);
         if (kind) stmts.push(noteTrade(d.db, x.address, kind, x.now, t, last !== null));
         if (last === null) continue;
-        if (x.codeHash !== SALE_CODE_HASH) continue;
+        if (x.codeHash !== saleHashFor(registryVersion(d.registry, d.registry)!)) continue;
         stmts.push(d.db.prepare('INSERT OR IGNORE INTO listings (address, seen_at, state, checks, next_check) VALUES (?1, ?2, \'wait\', 0, ?3)')
             .bind(x.address.toRawString(), x.now, t));
         found++;
@@ -204,8 +204,11 @@ type Verdict = { ok: true; nft: string; kind: number; label: string | null; pric
 export async function checkListing(reads: ChainReads & Partial<ListingReads>, sale: Address, registry: Address, collections: Address[]): Promise<Verdict> {
     const st = await reads.saleState(sale);
     if (!st) return { ok: false, wait: true };       // not readable as a listing yet
-    if (!st.deployed || st.closed || !st.registry.equals(registry)) return { ok: false, wait: false };
-    if (!contractAddress(0, await Sale.init(st.registry, st.id, st.cfg)).equals(sale)) return { ok: false, wait: false };
+    // The configured registry, or an older one: a listing noted before the switch and made live after it still
+    // gets its alert (8-AI review of item 78). Its address must be the one its registry derives in its code version.
+    const ver = registryVersion(st.registry, registry);
+    if (!st.deployed || st.closed || !ver) return { ok: false, wait: false };
+    if (!(await tradeAddress('sale', ver, st.registry, st.id, st.cfg)).equals(sale)) return { ok: false, wait: false };
     if (!st.active) return { ok: false, wait: true };  // the seller has not sent the item in yet
     const collection = st.cfg.collection;
     if (!collections.some((c) => c.equals(collection))) return { ok: false, wait: false };

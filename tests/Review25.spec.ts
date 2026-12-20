@@ -55,7 +55,7 @@ describe('part 25 round 1: Perplexity and Meta findings', () => {
     it('mainnet keeper fails red when its secret or registry is missing; REGISTRY must be a plain address', () => {
         const s = wf('keeper.yml');
         expect(s).toMatch(/\[ "\$NETWORK" = mainnet \][^\n]*\n\s+echo "::error::Mainnet keeper is not set up[^\n]*\n\s+exit 1/);
-        expect((s.match(/grep -qE '\^\(\[A-Za-z0-9_-\]\{48\}\|-\?\[0-9\]\+:\[0-9a-fA-F\]\{64\}\)\$'/g) || []).length).toBe(2);
+        expect((s.match(/grep -qE '\^\(\[A-Za-z0-9_-\]\{48\}\|-\?\[0-9\]\+:\[0-9a-fA-F\]\{64\}\)\$'/g) || []).length).toBe(3);   // committed registry, REGISTRY variable, each retired registry
         const re = /^([A-Za-z0-9_-]{48}|-?[0-9]+:[0-9a-fA-F]{64})$/;
         expect(re.test(require('../config/registry.mainnet.json').registry)).toBe(true);
         expect(re.test(require('../config/registry.testnet.json').registry)).toBe(true);

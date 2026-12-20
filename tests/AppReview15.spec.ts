@@ -27,7 +27,7 @@ describe('part 15: market refresh', () => {
     });
     it('a trade the chain says does not exist (3 refreshes) stops holding the scan point', () => {
         expect(app).toMatch(/isDeployed\(c\.address\)\.then\(\(d\) => !d, \(\) => false\)/);
-        expect(app).toMatch(/if \(n < 3\) missed = true;/);
+        expect(app).toMatch(/if \(n < 3\) \{ missed = true; missedRegs\.add\(fromReg\.get\(k\) \?\? 'current'\); \}/);
         // and never while the registry message is under 2 minutes old
         expect(app).toMatch(/const old = Date\.now\(\) \/ 1000 - \(c\.createdAt \?\? Date\.now\(\) \/ 1000\) > 120;/);
         expect(app).toMatch(/const gone = old && await isDeployed/);
@@ -36,7 +36,7 @@ describe('part 15: market refresh', () => {
         expect(app).toMatch(/visibilityState === 'visible' && quietRef\.current === false\) reload\(\); \};/);
     });
     it('a new-listing link waits for the full history before saying "no longer for sale"', () => {
-        expect(app).toMatch(/else if \(!wa \|\| \(scan\.complete && !missed\)\) \{ itemLinkUsed = true;/);
+        expect(app).toMatch(/else if \(!wa \|\| \(scan\.complete && older\.every\(\(o\) => o\.res\.complete\) && !missed\)\) \{ itemLinkUsed = true;/);
     });
     it('an item page whose trade is not in the live list is shown as old data, with no checks', () => {
         expect(app).toMatch(/v=\{ready && fromLive \? checks/);

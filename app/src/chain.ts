@@ -1,6 +1,6 @@
 import { Address, contractAddress, beginCell, Cell, fromNano, toNano, TupleBuilder } from '@ton/core';
 import { TonClient } from '@ton/ton';
-import { ENDPOINT, INDEX_API, TONCENTER_KEY, REGISTRY, GAS, knownCollectionKind, knownCollectionName, DEPLOY_OWNER, DEPLOY_FEE_WALLET } from './config';
+import { ENDPOINT, INDEX_API, TONCENTER_KEY, REGISTRY, GAS, registryVersion, knownCollectionKind, knownCollectionName, DEPLOY_OWNER, DEPLOY_FEE_WALLET, RETIRED_REGISTRIES } from './config';
 import { indexFetch, throttledAdapter } from './throttle';
 import { notTelegramStyle, plainLabel, stripHidden, withUnverified } from './labelText';
 import { DomainCheck, DomainStatus, domainLabel, domainTradeCheck, isTonDnsCollection } from './tonDomains';
@@ -9,32 +9,39 @@ import { giftOriginText } from './privacy';
 import {
     Marketplace, storeCreateSale, storeCreateOffer, storeCreateDeal, CollectionCfg,
 } from './contracts/Marketplace_Marketplace';
-import { storeSetPaused, storeSetMaxPrice, storeSetFees, storeSetCollection } from './contracts/Marketplace_Marketplace';
+import { storeSetPaused, storeSetMaxPrice, storeSetFees, storeSetCollection, storeRescueStrayVia } from './contracts/Marketplace_Marketplace';
 import { storeStateInit } from '@ton/core';
 import { Sale, SaleState, storeBuy, storeCancelSale, storeChangePrice, storeNftTransfer, storeRetryDelivery } from './contracts/Marketplace_Sale';
 import { Offer, OfferState, storeCloseOffer } from './contracts/Marketplace_Offer';
 import { Deal, DealState, storeDealCommit, storeDealPay, storeDealClose } from './contracts/Marketplace_Deal';
+import { CodeInfo, Kind, codeTable, knownContractRefusal, rescueTargetRefusal, tradeAddress, v1Code } from './contractVersions';
+export { rescueTargetRefusal } from './contractVersions';
 
 export const client = new TonClient({ endpoint: ENDPOINT, apiKey: TONCENTER_KEY || undefined, httpAdapter: throttledAdapter(!!TONCENTER_KEY) });
 
-export type Kind = 'sale' | 'offer' | 'deal';
+export type { Kind, Version } from './contractVersions';
 export interface Child { kind: Kind; address: Address; createdAt?: number; }
 export type AnyState = { kind: 'sale'; s: SaleState } | { kind: 'offer'; s: OfferState } | { kind: 'deal'; s: DealState };
 
 // ---------- code hashes of genuine trade contracts ----------
 const Z = new Address(0, Buffer.alloc(32));
-let codeHashes: Promise<Record<string, Kind>> | null = null;
+let codeHashes: Promise<Record<string, CodeInfo>> | null = null;
 function knownCodes() {
     if (!codeHashes) {
         codeHashes = (async () => {
             const sale = await Sale.fromInit(Z, 0n, { $$type: 'SaleConfig', seller: Z, nft: Z, collection: Z, price: 0n, feeBps: 0n, royaltyBps: 0n, royaltyAddr: Z, feeWallet: Z, maxPrice: 0n });
             const offer = await Offer.fromInit(Z, 0n, { $$type: 'OfferConfig', buyer: Z, nft: Z, collection: Z, price: 0n, feeBps: 0n, royaltyBps: 0n, royaltyAddr: Z, feeWallet: Z, expiry: 0n });
             const deal = await Deal.fromInit(Z, 0n, { $$type: 'DealConfig', seller: Z, buyer: Z, nft: Z, collection: Z, price: 0n, fee: 0n, royaltyBps: 0n, royaltyAddr: Z, feeWallet: Z, expiry: 0n });
-            return {
-                [sale.init!.code.hash().toString('hex')]: 'sale',
-                [offer.init!.code.hash().toString('hex')]: 'offer',
-                [deal.init!.code.hash().toString('hex')]: 'deal',
-            } as Record<string, Kind>;
+            // Both versions: trades on an older (v1) registry keep running on the v1 code until they finish.
+            const h = (c: Cell) => c.hash().toString('hex');
+            return codeTable([
+                [h(sale.init!.code), { kind: 'sale', ver: 2 }],
+                [h(offer.init!.code), { kind: 'offer', ver: 2 }],
+                [h(deal.init!.code), { kind: 'deal', ver: 2 }],
+                [h(v1Code('sale')), { kind: 'sale', ver: 1 }],
+                [h(v1Code('offer')), { kind: 'offer', ver: 1 }],
+                [h(v1Code('deal')), { kind: 'deal', ver: 1 }],
+            ]);
         })();
         // If it ever fails, let the next call try again instead of failing forever (Meta AI, part 12).
         codeHashes.catch(() => { codeHashes = null; });
@@ -55,9 +62,11 @@ export type ScanGap = { lt: string; hash: string; stop: string | null };
  * history). Each scan reads what is new first, then continues the gaps with the pages left,
  * so a long history is read over several refreshes and nothing is skipped (8-AI review, part 12).
  */
-export async function scanRegistry(maxPages = 10, since: string | null = null, gaps: ScanGap[] = []):
+export async function scanRegistry(maxPages = 10, since: string | null = null, gaps: ScanGap[] = [], registry: Address | null = REGISTRY):
     Promise<{ children: Child[]; newestLt: string | null; gaps: ScanGap[]; complete: boolean }> {
-    if (!REGISTRY) return { children: [], newestLt: since, gaps: [], complete: true };
+    const ver = registry ? registryVersion(registry) : null;
+    if (!registry || !ver) return { children: [], newestLt: since, gaps: [], complete: true };
+    const reg = registry;
     const codes = await knownCodes();
     const out: Child[] = [];
     let budget = maxPages;
@@ -76,15 +85,17 @@ export async function scanRegistry(maxPages = 10, since: string | null = null, g
             const to_lt = stopLt ?? undefined;
             let archival = true;
             const txs = await client
-                .getTransactions(REGISTRY!, { limit: 50, lt, hash, to_lt, archival: true })
-                .catch(() => { archival = false; return client.getTransactions(REGISTRY!, { limit: 50, lt, hash, to_lt }); });
+                .getTransactions(reg, { limit: 50, lt, hash, to_lt, archival: true })
+                .catch(() => { archival = false; return client.getTransactions(reg, { limit: 50, lt, hash, to_lt }); });
             if (first && txs.length && (newestLt === null || txs[0].lt > BigInt(newestLt))) newestLt = txs[0].lt.toString();
             first = false;
             for (const tx of txs) {
                 if (stop !== null && tx.lt <= stop) return null; // reached what an earlier scan read
                 for (const m of tx.outMessages.values()) {
                     if (m.info.type !== 'internal' || !m.init?.code || !m.init.data) continue;
-                    const kind = codes[m.init.code.hash().toString('hex')];
+                    const info = codes[m.init.code.hash().toString('hex')];
+                    // Only the code version this registry deploys.
+                    const kind = info && info.ver === ver ? info.kind : null;
                     // Bind the address to the deployed code+data, so a faulty or
                     // malicious RPC cannot slip a different address into the market.
                     if (kind && contractAddress(0, { code: m.init.code, data: m.init.data }).equals(m.info.dest)) {
@@ -127,30 +138,101 @@ export async function readState(c: Child): Promise<AnyState | null> {
     }
 }
 
+/**
+ * Version 2 only: who may pull this trade's own item out with RetryDelivery right now. A finished trade
+ * sends it only to whoever it still owes it to (owedTo; an item delivered and later sent back without a
+ * notice is owed to nobody: only the registry's owner can return it). An open trade sends an item that
+ * arrived the wrong way only back to its sender (strayFrom). undefined = a version 1 trade (no such
+ * record: use nftTo). A failed read throws, so the caller shows no button rather than a wrong one.
+ */
+export async function readPullableBy(st: AnyState, address: Address): Promise<Address | null | undefined> {
+    const ver = registryVersion(st.s.registry);
+    if (ver === 1) return undefined;
+    // Not one of our registries: never fall back to the version 1 rule (8-AI review of item 78).
+    if (ver !== 2) throw new Error('Not a trade of one of our registries.');
+    const c = st.kind === 'sale' ? client.open(Sale.fromAddress(address)) : st.kind === 'offer' ? client.open(Offer.fromAddress(address)) : client.open(Deal.fromAddress(address));
+    // Read fresh, not from the cached list: the record and the open/closed state must be from the same moment.
+    const [s, returning] = await Promise.all([readState({ kind: st.kind, address }), c.getReturningTo()]);
+    if (!s) throw new Error('Could not read the trade.');
+    // A return already on its way: RetryDelivery refuses until it lands (the contract's returnPending check).
+    if (returning) return null;
+    return s.s.closed ? await c.getOwedTo() : await c.getStrayFrom();
+}
+
+/** Version 2 only: a trade's item records, for the owner page's rescue check. null = a version 1 trade. */
+export type ItemRecord = { owedTo: Address | null; strayFrom: Address | null; returningTo: Address | null; nftRescued: boolean };
+export async function readItemRecord(st: AnyState, address: Address): Promise<ItemRecord | null> {
+    if (registryVersion(st.s.registry) !== 2) return null;
+    const c = st.kind === 'sale' ? client.open(Sale.fromAddress(address)) : st.kind === 'offer' ? client.open(Offer.fromAddress(address)) : client.open(Deal.fromAddress(address));
+    const [owedTo, strayFrom, returningTo, nftRescued] = await Promise.all([c.getOwedTo(), c.getStrayFrom(), c.getReturningTo(), c.getNftRescued()]);
+    return { owedTo, strayFrom, returningTo, nftRescued };
+}
+
+/**
+ * Why the trade would refuse a rescue of its own item right now (the same rules as RescueStray in the
+ * version 2 contracts), or null if it would accept. A Sale may also be rescued while open if it never went
+ * live (the rescue then closes it); a Deal or Offer only once closed. Nothing may be owed or on its way.
+ */
+export function rescueRefusal(st: AnyState, rec: ItemRecord, itemHere: boolean): string | null {
+    if (!itemHere) return 'The item is not in this trade contract.';
+    if (rec.returningTo) return 'A return of this item is on its way. Wait a few minutes and check again.';
+    if (rec.owedTo) return `This item is owed to ${rec.owedTo.toString()}: they can pull it with "Deliver it to me". No rescue needed.`;
+    if (rec.strayFrom) return `Its sender ${rec.strayFrom.toString()} is on record and can pull it back themselves. No rescue needed.`;
+    if (st.kind === 'sale' ? st.s.active : !st.s.closed) return st.kind === 'sale' ? 'The listing is live: the item is the seller\'s deposit.' : 'This trade is still open. Wait until it closes (or its deadline passes and it is closed).';
+    return null;
+}
+
+
+/** Owner only (multisig order): ask a version 2 trade, through its registry, to send its own stuck item to `to`.
+ *  The registry logs every request on-chain. The trade itself re-checks every rule and refuses otherwise. */
+export function txRescueStray(registry: Address, trade: Address, nft: Address, to: Address): TxMessage {
+    // Only a version 2 registry knows this order; and never to an address that can't be the item's owner.
+    if (registryVersion(registry) !== 2) throw new Error('Only a trade of the current contract version can be rescued here.');
+    const refused = rescueTargetRefusal(registry, trade, nft, to);
+    if (refused) throw new Error(refused);
+    const body = beginCell().store(storeRescueStrayVia({ $$type: 'RescueStrayVia', target: trade, queryId: qid(), nft, to })).endCell();
+    return { address: registry.toString(), amount: toNano('0.15').toString(), payload: b64(body), summary: `RESCUE: send the item ${nft.toString()} held in trade ${trade.toString()} to ${to.toString()}` };
+}
+
+const RETIRED_ADDRS: Address[] = RETIRED_REGISTRIES.map((a) => Address.parse(a));
+/** Why `to` can't receive a rescued item because of what it is on chain: one of our registries, or a Twinseal
+ *  trade contract (the item would land in another trade as a new stray). null = neither. A failed read throws. */
+export async function destinationContractRefusal(to: Address): Promise<string | null> {
+    const retired = RETIRED_ADDRS;
+    if (registryVersion(to) !== null || retired.some((r) => r.equals(to))) return knownContractRefusal(to, true, retired, null, {});
+    const st = await client.getContractState(to);
+    const hash = st.state === 'active' && st.code ? Cell.fromBoc(st.code)[0].hash().toString('hex') : null;
+    return knownContractRefusal(to, false, retired, hash, hash ? await knownCodes() : {});
+}
+
 /** Read a contract that the user opened from a shared link, and check it is genuinely ours. */
 export async function readVerified(address: Address): Promise<AnyState | null> {
     if (!REGISTRY) return null;
     const st = await client.getContractState(address);
     if (st.state !== 'active' || !st.code) return null;
     const codes = await knownCodes();
-    const kind = codes[Cell.fromBoc(st.code)[0].hash().toString('hex')];
-    if (!kind) return null;
-    const s = await readState({ kind, address });
-    if (!s || !s.s.deployed || !s.s.registry.equals(REGISTRY)) return null;
+    const info = codes[Cell.fromBoc(st.code)[0].hash().toString('hex')];
+    if (!info) return null;
+    const s = await readState({ kind: info.kind, address });
+    // One of our registries (the current one or an older one whose trades still run), and the code
+    // version that registry deploys.
+    if (!s || !s.s.deployed || registryVersion(s.s.registry) !== info.ver) return null;
     // Anyone can deploy our code with hand-made data (deployed = true, any fee
     // wallet). Only the address the registry itself derives is genuine.
     if (!(await expectedAddress(s)).equals(address)) return null;
     return s;
 }
 
-/** The address the registry derives for this trade's (registry, id, cfg). */
+/** The address the registry derives for this trade's (registry, id, cfg), in the code version that
+ *  registry deploys. A registry that is not ours gets an address nothing can match. */
 export async function expectedAddress(st: AnyState): Promise<Address> {
-    const init =
-        st.kind === 'sale' ? await Sale.init(st.s.registry, st.s.id, st.s.cfg)
-        : st.kind === 'offer' ? await Offer.init(st.s.registry, st.s.id, st.s.cfg)
-        : await Deal.init(st.s.registry, st.s.id, st.s.cfg);
-    return contractAddress(0, init);
+    const ver = registryVersion(st.s.registry);
+    if (!ver) return Z;
+    return tradeAddress(st.kind, ver, st.s.registry, st.s.id, st.s.cfg);
 }
+
+/** True for a trade on an older registry (contract version 1): it keeps working, but new trades go to the current one. */
+export const isOlderVersion = (st: AnyState) => registryVersion(st.s.registry) === 1 && !!REGISTRY && !st.s.registry.equals(REGISTRY);
 
 // ---------- NFT checks ----------
 export interface NftInfo { index: bigint; collection: Address | null; owner: Address; }

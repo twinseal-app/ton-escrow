@@ -1,6 +1,6 @@
 import { toNano } from '@ton/core';
 import '@ton/test-utils';
-import { setup, createDeal, transferNft, paid, Env, COMMITMENT, TRADE_GAS, MIN_RESERVE } from './helpers';
+import { setup, createDeal, transferNft, paid, Env, COMMITMENT, TRADE_GAS, MIN_RESERVE, paidPayouts } from './helpers';
 
 describe('OTC escrow deal', () => {
     let env: Env;
@@ -29,7 +29,7 @@ describe('OTC escrow deal', () => {
         // seller: proceeds + own commitment + leftover gas they funded
         expect(paid(r, deal.address, env.seller.address)).toBeGreaterThanOrEqual(price - toNano('1.5') + COMMITMENT);
         expect(paid(r, deal.address, env.seller.address)).toBeLessThan(price - toNano('1.5') + COMMITMENT + toNano('0.2'));
-        expect(paid(r, deal.address, env.buyer.address)).toBe(COMMITMENT + toNano('0.08'));
+        expect(paidPayouts(r, deal.address, env.buyer.address)).toBe(COMMITMENT + toNano('0.08'));
         expect((await deal.getState()).closed).toBe(true);
         expect((await env.chain.getContract(deal.address)).balance).toBeLessThanOrEqual(MIN_RESERVE);
     });

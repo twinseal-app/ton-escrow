@@ -15,7 +15,7 @@
 // blockchain data, no people, no wallets. GET /api/stats shows only the totals.
 import { Address, contractAddress, fromNano } from '@ton/core';
 import { ChainUnavailable } from './chain';
-import { noteTrade, soldItem, tradeKind, tradeOutcome, TradeKind } from './sales';
+import { allRegistries, noteTrade, soldItem, tradeKind, tradeOutcome, TradeKind } from './sales';
 import type { RunDeps } from './listings';
 
 type DB = RunDeps['db'];
@@ -69,20 +69,28 @@ export async function statsRun(d: RunDeps, t: number): Promise<{ counted: number
         await d.db.batch([
             d.db.prepare('DELETE FROM trade_stats'),
             d.db.prepare('DELETE FROM stats_queue'),
-            d.db.prepare("DELETE FROM meta WHERE key = 'stats_done'"),
-            putMeta(d.db, 'stats_cursor', 'start'),
+            // Every registry's cursor goes (a missing cursor means "start from the newest").
+            d.db.prepare("DELETE FROM meta WHERE key = 'stats_done' OR key LIKE 'stats_cursor%'"),
             putMeta(d.db, 'stats_key', key),
         ]);
     }
     const reads = d.reads;
     if (!reads) return { counted };
 
-    // 1. Page through the history (one page a run).
-    const cur = await getMeta(d.db, 'stats_cursor');
+    // 1. Page through the history (one page a run): the configured registry first, then any older (contract
+    //    version 1) registry, whose completed trades still count after the switch. An older registry's
+    //    Each registry has its own cursor, named by its address, so a switch of the configured registry never
+    //    reuses the other one's place in history (8-AI review of item 78). A missing cursor starts at 'start';
+    //    counting is one row per trade, so a re-read never counts twice and the public total stays up meanwhile.
+    const regs = allRegistries(d.registry);
+    const cursorKey = (i: number) => `stats_cursor:${regs[i].toRawString()}`;
+    const cursors = await Promise.all(regs.map(async (_, i) => (await getMeta(d.db, cursorKey(i))) ?? 'start'));
+    const at = cursors.findIndex((c) => c !== null && c !== 'done');
+    const cur = at >= 0 ? cursors[at] : null;
     const queued = (await d.db.prepare('SELECT COUNT(*) AS n FROM stats_queue').first<{ n: number }>())?.n ?? 0;
     if (cur && cur !== 'done' && queued < QUEUE_MAX && d.budget.left >= 8 && reads.registryPage && (await d.chainBook(1))) {
         const i = cur.indexOf(':');
-        const page = await reads.registryPage(d.registry, cur === 'start' ? null : { lt: cur.slice(0, i), hash: cur.slice(i + 1) });
+        const page = await reads.registryPage(regs[at], cur === 'start' ? null : { lt: cur.slice(0, i), hash: cur.slice(i + 1) });
         const stmts = [];
         for (const x of page.deploys) {
             if (!contractAddress(0, x.init).equals(x.address)) continue; // the address must be what code + data give
@@ -90,7 +98,7 @@ export async function statsRun(d: RunDeps, t: number): Promise<{ counted: number
             if (kind) stmts.push(d.db.prepare('INSERT OR IGNORE INTO stats_queue (address, kind, tries) VALUES (?1, ?2, 0)').bind(x.address.toRawString(), kind));
         }
         const next = page.count >= 50 && page.last && `${page.last.lt}:${page.last.hash}` !== cur ? `${page.last.lt}:${page.last.hash}` : 'done';
-        stmts.push(putMeta(d.db, 'stats_cursor', next));
+        stmts.push(putMeta(d.db, cursorKey(at), next));
         await d.db.batch(stmts);
     }
 
@@ -128,7 +136,8 @@ export async function statsRun(d: RunDeps, t: number): Promise<{ counted: number
     }
 
     // 3. The first full count is finished once the history is read and nothing waits.
-    if ((await getMeta(d.db, 'stats_cursor')) === 'done' && !(await getMeta(d.db, 'stats_done'))) {
+    const allDone = (await Promise.all(regs.map((_, i) => getMeta(d.db, cursorKey(i))))).every((c) => c === 'done');
+    if (allDone && !(await getMeta(d.db, 'stats_done'))) {
         const left = (await d.db.prepare('SELECT COUNT(*) AS n FROM stats_queue').first<{ n: number }>())?.n ?? 0;
         if (!left) await putMeta(d.db, 'stats_done', String(t)).run();
     }

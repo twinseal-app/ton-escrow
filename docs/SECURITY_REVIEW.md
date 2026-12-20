@@ -15,6 +15,21 @@ change went live. Days with no security change are left out. Each entry is short
 sections further down. Rules for this log: only facts, nothing called "audited" or "fully secure", and no details
 of a weakness until it is fixed. Twinseal's contracts have **not** had a professional audit yet.
 
+### 20 Dec 2026
+- **New contract version (v2): stray items.** An item that reached a Sale, Offer or Deal contract without the
+  usual notice (a transfer with no forward amount, the default in some wallets), or that came back after its
+  trade had finished, could stay stuck: only the cases R-5 covered could be returned. Version 2 records who sent
+  such an item and lets that wallet pull it back (`RetryDelivery`), clears the old buyer or seller once a closed
+  trade has delivered (so a later re-send can't go to them), and keeps the owner's `RescueStray` for the case
+  with nobody on record, through the 2-of-3 multisig and the registry, which logs the destination on chain. The
+  app, keeper and chat server work with both versions; the first registry `EQB6U6...ni9W3` is paused and its
+  open trades finish there. Reviewed line by line by eight AIs until all agreed (contracts, then the app, keeper
+  and chat-server changes). Known limits, all Low: an item sent by hand with almost no GRAM attached is not
+  recorded and needs the owner's rescue; a rescue relies on the requester's proof and the owner's typed check.
+  New registry: `EQDugWPoiq-v9bxWJF_0c-GZlWRBJenA26Tv4iMd8oH5P5u0`. Tests: `tests/StrayRetry.spec.ts`,
+  `tests/StrayReview8.spec.ts`, `tests/MinFunding.spec.ts`, `tests/NoticeGasLoop.spec.ts`,
+  `tests/ContractVersions.spec.ts`.
+
 ### 19 Dec 2026
 - **Website on its own database.** The website's visitor and .ton-check counters moved to a database of their own,
   apart from deal chat's, so heavy use of the website can't use up the chat's database. Numbers from before the
@@ -328,7 +343,7 @@ same rules as above.
 
 | Item | Status |
 |---|---|
-| Registry (current code, after round 7) | `EQB6U6IYcHaIbNFuFxgKVf2DTDhl-bEpk9akSyo69K0ni9W3`, deployed Dec 5, 2026 |
+| Registry (current code, contract version 2) | `EQDugWPoiq-v9bxWJF_0c-GZlWRBJenA26Tv4iMd8oH5P5u0`, deployed Dec 20, 2026 (the round-7 registry `EQB6U6IYcHaIbNFuFxgKVf2DTDhl-bEpk9akSyo69K0ni9W3`, deployed Dec 5, is paused) |
 | Owner | 2-of-3 multisig `EQBDG1V9-vl19kRoapjwidMqgxMt7Bqm18tEMpjDVzjdfqhr` (three separate signer wallets) |
 | Fee wallet | Separate wallet `UQA9glRQICLj3BXhg82VIPIs2GoKqXbPTeyNIu3C_DQi84MW` |
 | Limits | 500 GRAM per trade; 0% fees during the beta (set by multisig order #2) |

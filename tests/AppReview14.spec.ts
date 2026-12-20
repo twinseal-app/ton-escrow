@@ -40,13 +40,13 @@ describe('part 14: .ton date check fails closed on odd times', () => {
 describe('part 14: the saved market copy never loses trades', () => {
     const snap = (items: CachedItem[]) => ({ items, names: new Map<string, string>(), images: new Map<string, string>(), savedAt: 5, newestLt: '61000000000001', gaps: [] });
     it('keeps the scan point when every trade comes back', async () => {
-        const back = await decodeSnapshot(encodeSnapshot(snap([await sale(1n), await sale(2n)]), 'mainnet', REG), 'mainnet', REG);
+        const back = await decodeSnapshot(encodeSnapshot(snap([await sale(1n), await sale(2n)]), 'mainnet', REG), 'mainnet', REG, 2);
         expect(back!.newestLt).toBe('61000000000001');
     });
     it('a damaged or changed entry drops the scan point (full read next time)', async () => {
         const j = JSON.parse(encodeSnapshot(snap([await sale(1n), await sale(2n)]), 'mainnet', REG));
         j.items[1].s = JSON.parse(encodeSnapshot(snap([await sale(3n)]), 'mainnet', REG)).items[0].s;
-        const back = await decodeSnapshot(JSON.stringify(j), 'mainnet', REG);
+        const back = await decodeSnapshot(JSON.stringify(j), 'mainnet', REG, 2);
         expect(back!.items).toHaveLength(1);
         expect(back!.newestLt).toBeNull();
         expect(back!.gaps).toEqual([]);
@@ -61,11 +61,11 @@ describe('part 14: the saved market copy never loses trades', () => {
         const j = JSON.parse(encodeSnapshot(snap([await sale(1n)]), 'mainnet', REG));
         j.items.push(j.items[0]);
         j.savedAt = Date.now() + 10 ** 9;
-        let back = await decodeSnapshot(JSON.stringify(j), 'mainnet', REG);
+        let back = await decodeSnapshot(JSON.stringify(j), 'mainnet', REG, 2);
         expect(back!.items).toHaveLength(1);
         expect(back!.savedAt).toBeLessThanOrEqual(Date.now());
         j.newestLt = '9'.repeat(40);
-        back = await decodeSnapshot(JSON.stringify(j), 'mainnet', REG);
+        back = await decodeSnapshot(JSON.stringify(j), 'mainnet', REG, 2);
         expect(back!.newestLt).toBeNull();
     });
     it('label lists are capped and odd entries dropped', async () => {
@@ -73,7 +73,7 @@ describe('part 14: the saved market copy never loses trades', () => {
         const nft = (await sale(1n)).st.s.cfg.nft.toRawString();
         j.names = [[nft, 'x'.repeat(301)], ['k'.repeat(81), 'y'], [a(77).toRawString(), 'not ours'], [nft, 'fine']];
         j.images = [[a(77).toRawString(), 'https://nft.fragment.com/gift/plushpepe-1081.webp']];
-        const back = await decodeSnapshot(JSON.stringify(j), 'mainnet', REG);
+        const back = await decodeSnapshot(JSON.stringify(j), 'mainnet', REG, 2);
         expect([...back!.names.entries()]).toEqual([[nft, 'fine']]);
         expect(back!.images.size).toBe(0);
     });

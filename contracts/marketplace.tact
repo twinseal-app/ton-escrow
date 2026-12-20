@@ -65,8 +65,11 @@ message(0x7a3e1107) ProposeOwner { newOwner: Address; }
 message(0x7a3e1108) AcceptOwner { }
 // Admin asks a closed trade contract to return a stray NFT (see RescueStray).
 message(0x7a3e1109) RescueStrayVia { target: Address; queryId: Int as uint64; nft: Address; to: Address; }
-// Public log (external out message) of every admin rescue, for monitoring.
-message(0x7a3e1110) RescueLogged { target: Address; nft: Address; to: Address; }
+// Public log (external out message) of every admin rescue REQUEST, for monitoring.
+// It records the request, not the result: the trade may refuse it, and the
+// refused RescueStray then bounces back here (bounces are ignored). Same opcode
+// as the earlier RescueLogged (renamed by the 8-AI review, F7, 16 Dec 2026).
+message(0x7a3e1110) RescueRequested { target: Address; nft: Address; to: Address; }
 
 contract Marketplace {
     owner: Address;
@@ -237,7 +240,11 @@ contract Marketplace {
     receive(msg: RescueStrayVia) {
         self.requireOwner();
         requireBasechain(msg.to);
-        emit(RescueLogged{ target: msg.target, nft: msg.nft, to: msg.to }.toCell());
+        requireBasechain(msg.target);
+        requireBasechain(msg.nft);
+        // Enough to reach the trade with at least RETRY_GAS, which it requires (F7).
+        require(context().value >= RETRY_GAS + ton("0.02"), "Not enough TON");
+        emit(RescueRequested{ target: msg.target, nft: msg.nft, to: msg.to }.toCell());
         send(SendParameters{
             to: msg.target,
             value: 0,

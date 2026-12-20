@@ -1498,8 +1498,10 @@ export type Sale$Data = {
     closed: boolean;
     nftTo: Address | null;
     strayFrom: Address | null;
+    nftRescued: boolean;
     returningTo: Address | null;
     returnSeq: bigint;
+    owedTo: Address | null;
     price: bigint;
 }
 
@@ -1516,9 +1518,13 @@ export function storeSale$Data(src: Sale$Data) {
         const b_2 = new Builder();
         b_2.storeAddress(src.nftTo);
         b_2.storeAddress(src.strayFrom);
+        b_2.storeBit(src.nftRescued);
         b_2.storeAddress(src.returningTo);
         b_2.storeUint(src.returnSeq, 32);
-        b_2.storeCoins(src.price);
+        const b_3 = new Builder();
+        b_3.storeAddress(src.owedTo);
+        b_3.storeCoins(src.price);
+        b_2.storeRef(b_3.endCell());
         b_1.storeRef(b_2.endCell());
         b_0.storeRef(b_1.endCell());
     };
@@ -1536,10 +1542,13 @@ export function loadSale$Data(slice: Slice) {
     const sc_2 = sc_1.loadRef().beginParse();
     const _nftTo = sc_2.loadMaybeAddress();
     const _strayFrom = sc_2.loadMaybeAddress();
+    const _nftRescued = sc_2.loadBit();
     const _returningTo = sc_2.loadMaybeAddress();
     const _returnSeq = sc_2.loadUintBig(32);
-    const _price = sc_2.loadCoins();
-    return { $$type: 'Sale$Data' as const, registry: _registry, id: _id, cfg: _cfg, deployed: _deployed, active: _active, closed: _closed, nftTo: _nftTo, strayFrom: _strayFrom, returningTo: _returningTo, returnSeq: _returnSeq, price: _price };
+    const sc_3 = sc_2.loadRef().beginParse();
+    const _owedTo = sc_3.loadMaybeAddress();
+    const _price = sc_3.loadCoins();
+    return { $$type: 'Sale$Data' as const, registry: _registry, id: _id, cfg: _cfg, deployed: _deployed, active: _active, closed: _closed, nftTo: _nftTo, strayFrom: _strayFrom, nftRescued: _nftRescued, returningTo: _returningTo, returnSeq: _returnSeq, owedTo: _owedTo, price: _price };
 }
 
 export function loadTupleSale$Data(source: TupleReader) {
@@ -1551,10 +1560,12 @@ export function loadTupleSale$Data(source: TupleReader) {
     const _closed = source.readBoolean();
     const _nftTo = source.readAddressOpt();
     const _strayFrom = source.readAddressOpt();
+    const _nftRescued = source.readBoolean();
     const _returningTo = source.readAddressOpt();
     const _returnSeq = source.readBigNumber();
+    const _owedTo = source.readAddressOpt();
     const _price = source.readBigNumber();
-    return { $$type: 'Sale$Data' as const, registry: _registry, id: _id, cfg: _cfg, deployed: _deployed, active: _active, closed: _closed, nftTo: _nftTo, strayFrom: _strayFrom, returningTo: _returningTo, returnSeq: _returnSeq, price: _price };
+    return { $$type: 'Sale$Data' as const, registry: _registry, id: _id, cfg: _cfg, deployed: _deployed, active: _active, closed: _closed, nftTo: _nftTo, strayFrom: _strayFrom, nftRescued: _nftRescued, returningTo: _returningTo, returnSeq: _returnSeq, owedTo: _owedTo, price: _price };
 }
 
 export function loadGetterTupleSale$Data(source: TupleReader) {
@@ -1566,10 +1577,12 @@ export function loadGetterTupleSale$Data(source: TupleReader) {
     const _closed = source.readBoolean();
     const _nftTo = source.readAddressOpt();
     const _strayFrom = source.readAddressOpt();
+    const _nftRescued = source.readBoolean();
     const _returningTo = source.readAddressOpt();
     const _returnSeq = source.readBigNumber();
+    const _owedTo = source.readAddressOpt();
     const _price = source.readBigNumber();
-    return { $$type: 'Sale$Data' as const, registry: _registry, id: _id, cfg: _cfg, deployed: _deployed, active: _active, closed: _closed, nftTo: _nftTo, strayFrom: _strayFrom, returningTo: _returningTo, returnSeq: _returnSeq, price: _price };
+    return { $$type: 'Sale$Data' as const, registry: _registry, id: _id, cfg: _cfg, deployed: _deployed, active: _active, closed: _closed, nftTo: _nftTo, strayFrom: _strayFrom, nftRescued: _nftRescued, returningTo: _returningTo, returnSeq: _returnSeq, owedTo: _owedTo, price: _price };
 }
 
 export function storeTupleSale$Data(source: Sale$Data) {
@@ -1582,8 +1595,10 @@ export function storeTupleSale$Data(source: Sale$Data) {
     builder.writeBoolean(source.closed);
     builder.writeAddress(source.nftTo);
     builder.writeAddress(source.strayFrom);
+    builder.writeBoolean(source.nftRescued);
     builder.writeAddress(source.returningTo);
     builder.writeNumber(source.returnSeq);
+    builder.writeAddress(source.owedTo);
     builder.writeNumber(source.price);
     return builder.build();
 }
@@ -1736,8 +1751,10 @@ export type Offer$Data = {
     closed: boolean;
     nftTo: Address | null;
     strayFrom: Address | null;
+    nftRescued: boolean;
     returningTo: Address | null;
     returnSeq: bigint;
+    owedTo: Address | null;
 }
 
 export function storeOffer$Data(src: Offer$Data) {
@@ -1752,8 +1769,12 @@ export function storeOffer$Data(src: Offer$Data) {
         const b_2 = new Builder();
         b_2.storeAddress(src.nftTo);
         b_2.storeAddress(src.strayFrom);
+        b_2.storeBit(src.nftRescued);
         b_2.storeAddress(src.returningTo);
         b_2.storeUint(src.returnSeq, 32);
+        const b_3 = new Builder();
+        b_3.storeAddress(src.owedTo);
+        b_2.storeRef(b_3.endCell());
         b_1.storeRef(b_2.endCell());
         b_0.storeRef(b_1.endCell());
     };
@@ -1770,9 +1791,12 @@ export function loadOffer$Data(slice: Slice) {
     const sc_2 = sc_1.loadRef().beginParse();
     const _nftTo = sc_2.loadMaybeAddress();
     const _strayFrom = sc_2.loadMaybeAddress();
+    const _nftRescued = sc_2.loadBit();
     const _returningTo = sc_2.loadMaybeAddress();
     const _returnSeq = sc_2.loadUintBig(32);
-    return { $$type: 'Offer$Data' as const, registry: _registry, id: _id, cfg: _cfg, deployed: _deployed, closed: _closed, nftTo: _nftTo, strayFrom: _strayFrom, returningTo: _returningTo, returnSeq: _returnSeq };
+    const sc_3 = sc_2.loadRef().beginParse();
+    const _owedTo = sc_3.loadMaybeAddress();
+    return { $$type: 'Offer$Data' as const, registry: _registry, id: _id, cfg: _cfg, deployed: _deployed, closed: _closed, nftTo: _nftTo, strayFrom: _strayFrom, nftRescued: _nftRescued, returningTo: _returningTo, returnSeq: _returnSeq, owedTo: _owedTo };
 }
 
 export function loadTupleOffer$Data(source: TupleReader) {
@@ -1783,9 +1807,11 @@ export function loadTupleOffer$Data(source: TupleReader) {
     const _closed = source.readBoolean();
     const _nftTo = source.readAddressOpt();
     const _strayFrom = source.readAddressOpt();
+    const _nftRescued = source.readBoolean();
     const _returningTo = source.readAddressOpt();
     const _returnSeq = source.readBigNumber();
-    return { $$type: 'Offer$Data' as const, registry: _registry, id: _id, cfg: _cfg, deployed: _deployed, closed: _closed, nftTo: _nftTo, strayFrom: _strayFrom, returningTo: _returningTo, returnSeq: _returnSeq };
+    const _owedTo = source.readAddressOpt();
+    return { $$type: 'Offer$Data' as const, registry: _registry, id: _id, cfg: _cfg, deployed: _deployed, closed: _closed, nftTo: _nftTo, strayFrom: _strayFrom, nftRescued: _nftRescued, returningTo: _returningTo, returnSeq: _returnSeq, owedTo: _owedTo };
 }
 
 export function loadGetterTupleOffer$Data(source: TupleReader) {
@@ -1796,9 +1822,11 @@ export function loadGetterTupleOffer$Data(source: TupleReader) {
     const _closed = source.readBoolean();
     const _nftTo = source.readAddressOpt();
     const _strayFrom = source.readAddressOpt();
+    const _nftRescued = source.readBoolean();
     const _returningTo = source.readAddressOpt();
     const _returnSeq = source.readBigNumber();
-    return { $$type: 'Offer$Data' as const, registry: _registry, id: _id, cfg: _cfg, deployed: _deployed, closed: _closed, nftTo: _nftTo, strayFrom: _strayFrom, returningTo: _returningTo, returnSeq: _returnSeq };
+    const _owedTo = source.readAddressOpt();
+    return { $$type: 'Offer$Data' as const, registry: _registry, id: _id, cfg: _cfg, deployed: _deployed, closed: _closed, nftTo: _nftTo, strayFrom: _strayFrom, nftRescued: _nftRescued, returningTo: _returningTo, returnSeq: _returnSeq, owedTo: _owedTo };
 }
 
 export function storeTupleOffer$Data(source: Offer$Data) {
@@ -1810,8 +1838,10 @@ export function storeTupleOffer$Data(source: Offer$Data) {
     builder.writeBoolean(source.closed);
     builder.writeAddress(source.nftTo);
     builder.writeAddress(source.strayFrom);
+    builder.writeBoolean(source.nftRescued);
     builder.writeAddress(source.returningTo);
     builder.writeNumber(source.returnSeq);
+    builder.writeAddress(source.owedTo);
     return builder.build();
 }
 
@@ -2090,8 +2120,10 @@ export type Deal$Data = {
     closed: boolean;
     nftTo: Address | null;
     strayFrom: Address | null;
+    nftRescued: boolean;
     returningTo: Address | null;
     returnSeq: bigint;
+    owedTo: Address | null;
     buyerExtra: bigint;
 }
 
@@ -2110,9 +2142,13 @@ export function storeDeal$Data(src: Deal$Data) {
         const b_2 = new Builder();
         b_2.storeAddress(src.nftTo);
         b_2.storeAddress(src.strayFrom);
+        b_2.storeBit(src.nftRescued);
         b_2.storeAddress(src.returningTo);
         b_2.storeUint(src.returnSeq, 32);
-        b_2.storeCoins(src.buyerExtra);
+        const b_3 = new Builder();
+        b_3.storeAddress(src.owedTo);
+        b_3.storeCoins(src.buyerExtra);
+        b_2.storeRef(b_3.endCell());
         b_1.storeRef(b_2.endCell());
         b_0.storeRef(b_1.endCell());
     };
@@ -2132,10 +2168,13 @@ export function loadDeal$Data(slice: Slice) {
     const sc_2 = sc_1.loadRef().beginParse();
     const _nftTo = sc_2.loadMaybeAddress();
     const _strayFrom = sc_2.loadMaybeAddress();
+    const _nftRescued = sc_2.loadBit();
     const _returningTo = sc_2.loadMaybeAddress();
     const _returnSeq = sc_2.loadUintBig(32);
-    const _buyerExtra = sc_2.loadCoins();
-    return { $$type: 'Deal$Data' as const, registry: _registry, id: _id, cfg: _cfg, deployed: _deployed, sellerDeposited: _sellerDeposited, buyerCommitted: _buyerCommitted, buyerPaid: _buyerPaid, closed: _closed, nftTo: _nftTo, strayFrom: _strayFrom, returningTo: _returningTo, returnSeq: _returnSeq, buyerExtra: _buyerExtra };
+    const sc_3 = sc_2.loadRef().beginParse();
+    const _owedTo = sc_3.loadMaybeAddress();
+    const _buyerExtra = sc_3.loadCoins();
+    return { $$type: 'Deal$Data' as const, registry: _registry, id: _id, cfg: _cfg, deployed: _deployed, sellerDeposited: _sellerDeposited, buyerCommitted: _buyerCommitted, buyerPaid: _buyerPaid, closed: _closed, nftTo: _nftTo, strayFrom: _strayFrom, nftRescued: _nftRescued, returningTo: _returningTo, returnSeq: _returnSeq, owedTo: _owedTo, buyerExtra: _buyerExtra };
 }
 
 export function loadTupleDeal$Data(source: TupleReader) {
@@ -2149,10 +2188,12 @@ export function loadTupleDeal$Data(source: TupleReader) {
     const _closed = source.readBoolean();
     const _nftTo = source.readAddressOpt();
     const _strayFrom = source.readAddressOpt();
+    const _nftRescued = source.readBoolean();
     const _returningTo = source.readAddressOpt();
     const _returnSeq = source.readBigNumber();
+    const _owedTo = source.readAddressOpt();
     const _buyerExtra = source.readBigNumber();
-    return { $$type: 'Deal$Data' as const, registry: _registry, id: _id, cfg: _cfg, deployed: _deployed, sellerDeposited: _sellerDeposited, buyerCommitted: _buyerCommitted, buyerPaid: _buyerPaid, closed: _closed, nftTo: _nftTo, strayFrom: _strayFrom, returningTo: _returningTo, returnSeq: _returnSeq, buyerExtra: _buyerExtra };
+    return { $$type: 'Deal$Data' as const, registry: _registry, id: _id, cfg: _cfg, deployed: _deployed, sellerDeposited: _sellerDeposited, buyerCommitted: _buyerCommitted, buyerPaid: _buyerPaid, closed: _closed, nftTo: _nftTo, strayFrom: _strayFrom, nftRescued: _nftRescued, returningTo: _returningTo, returnSeq: _returnSeq, owedTo: _owedTo, buyerExtra: _buyerExtra };
 }
 
 export function loadGetterTupleDeal$Data(source: TupleReader) {
@@ -2166,10 +2207,12 @@ export function loadGetterTupleDeal$Data(source: TupleReader) {
     const _closed = source.readBoolean();
     const _nftTo = source.readAddressOpt();
     const _strayFrom = source.readAddressOpt();
+    const _nftRescued = source.readBoolean();
     const _returningTo = source.readAddressOpt();
     const _returnSeq = source.readBigNumber();
+    const _owedTo = source.readAddressOpt();
     const _buyerExtra = source.readBigNumber();
-    return { $$type: 'Deal$Data' as const, registry: _registry, id: _id, cfg: _cfg, deployed: _deployed, sellerDeposited: _sellerDeposited, buyerCommitted: _buyerCommitted, buyerPaid: _buyerPaid, closed: _closed, nftTo: _nftTo, strayFrom: _strayFrom, returningTo: _returningTo, returnSeq: _returnSeq, buyerExtra: _buyerExtra };
+    return { $$type: 'Deal$Data' as const, registry: _registry, id: _id, cfg: _cfg, deployed: _deployed, sellerDeposited: _sellerDeposited, buyerCommitted: _buyerCommitted, buyerPaid: _buyerPaid, closed: _closed, nftTo: _nftTo, strayFrom: _strayFrom, nftRescued: _nftRescued, returningTo: _returningTo, returnSeq: _returnSeq, owedTo: _owedTo, buyerExtra: _buyerExtra };
 }
 
 export function storeTupleDeal$Data(source: Deal$Data) {
@@ -2184,8 +2227,10 @@ export function storeTupleDeal$Data(source: Deal$Data) {
     builder.writeBoolean(source.closed);
     builder.writeAddress(source.nftTo);
     builder.writeAddress(source.strayFrom);
+    builder.writeBoolean(source.nftRescued);
     builder.writeAddress(source.returningTo);
     builder.writeNumber(source.returnSeq);
+    builder.writeAddress(source.owedTo);
     builder.writeNumber(source.buyerExtra);
     return builder.build();
 }
@@ -3035,14 +3080,14 @@ export function dictValueParserRescueStrayVia(): DictionaryValue<RescueStrayVia>
     }
 }
 
-export type RescueLogged = {
-    $$type: 'RescueLogged';
+export type RescueRequested = {
+    $$type: 'RescueRequested';
     target: Address;
     nft: Address;
     to: Address;
 }
 
-export function storeRescueLogged(src: RescueLogged) {
+export function storeRescueRequested(src: RescueRequested) {
     return (builder: Builder) => {
         const b_0 = builder;
         b_0.storeUint(2050887952, 32);
@@ -3052,30 +3097,30 @@ export function storeRescueLogged(src: RescueLogged) {
     };
 }
 
-export function loadRescueLogged(slice: Slice) {
+export function loadRescueRequested(slice: Slice) {
     const sc_0 = slice;
     if (sc_0.loadUint(32) !== 2050887952) { throw Error('Invalid prefix'); }
     const _target = sc_0.loadAddress();
     const _nft = sc_0.loadAddress();
     const _to = sc_0.loadAddress();
-    return { $$type: 'RescueLogged' as const, target: _target, nft: _nft, to: _to };
+    return { $$type: 'RescueRequested' as const, target: _target, nft: _nft, to: _to };
 }
 
-export function loadTupleRescueLogged(source: TupleReader) {
+export function loadTupleRescueRequested(source: TupleReader) {
     const _target = source.readAddress();
     const _nft = source.readAddress();
     const _to = source.readAddress();
-    return { $$type: 'RescueLogged' as const, target: _target, nft: _nft, to: _to };
+    return { $$type: 'RescueRequested' as const, target: _target, nft: _nft, to: _to };
 }
 
-export function loadGetterTupleRescueLogged(source: TupleReader) {
+export function loadGetterTupleRescueRequested(source: TupleReader) {
     const _target = source.readAddress();
     const _nft = source.readAddress();
     const _to = source.readAddress();
-    return { $$type: 'RescueLogged' as const, target: _target, nft: _nft, to: _to };
+    return { $$type: 'RescueRequested' as const, target: _target, nft: _nft, to: _to };
 }
 
-export function storeTupleRescueLogged(source: RescueLogged) {
+export function storeTupleRescueRequested(source: RescueRequested) {
     const builder = new TupleBuilder();
     builder.writeAddress(source.target);
     builder.writeAddress(source.nft);
@@ -3083,13 +3128,13 @@ export function storeTupleRescueLogged(source: RescueLogged) {
     return builder.build();
 }
 
-export function dictValueParserRescueLogged(): DictionaryValue<RescueLogged> {
+export function dictValueParserRescueRequested(): DictionaryValue<RescueRequested> {
     return {
         serialize: (src, builder) => {
-            builder.storeRef(beginCell().store(storeRescueLogged(src)).endCell());
+            builder.storeRef(beginCell().store(storeRescueRequested(src)).endCell());
         },
         parse: (src) => {
-            return loadRescueLogged(src.loadRef().beginParse());
+            return loadRescueRequested(src.loadRef().beginParse());
         }
     }
 }
@@ -3215,7 +3260,7 @@ function initSale_init_args(src: Sale_init_args) {
 }
 
 async function Sale_init(registry: Address, id: bigint, cfg: SaleConfig) {
-    const __code = Cell.fromHex('b5ee9c7241022f01000abb00022cff008e88f4a413f4bcf2c80bed53208e8130e1ed43d9010302eda64bc57b5134348000638ffe9020404075c03500743e903e903e903e8034c3f4c3f500743e903e903e800c040e440e040dc40d840d440d0e4426c4269541c2f455425c1c1c1b5b5b5c0b38c376cf15c415c415c415c415c415c415c415c415c415c415c415c415c415c415c415c415c415c415c4154b200402003e5612561256125612561256125612561256125612561256125612561256122f04ee01d072d721d200d200fa4021103450666f04f86102f862ed44d0d200018e3ffa40810101d700d401d0fa40fa40fa40fa00d30fd30fd401d0fa40fa40fa003010391038103710361035103439109b109a55070bd155097070706d6d6d702ce30d1114e3021112d70d1ff2e0822182107a3e0001bae302210406090a01fefa40d33fd401d0fa40fa40fa40fa00d30fd30fd401d0fa40fa40fa003010391038103710361035103409d200d200d200d430d0d72c01916d93fa4001e201d72c01916d93fa4001e201d72c01916d93fa4001e201d31ffa00301111111311111111111211110f11100f10ef10de10cd10bc10ab109a108957131111111211110500181110111111100f11100f550e04ca11128020d721f8422fc70593216eb39170e28e845612db3c923070e28f3e820186a0f80120206ef2d0801111111311111110111211100f11110f0e11100e10df10ce10bd10ac109b108a107910681057104610354430db3c6d33db3ce02393226eb39170e2070d2d08014221d749c160925b70e001d31fd33f300182105fcc3d14ba8e8401db3cba925b70e22202568e9622206ef2d0808bc52657475726e6564206761738db3cde1110111211100f11110f0e11100e551ddb3c1a2d01745b8200ca24f8425612c705f2f4815e3b06b316f2f40f11110f0e11100e10df10ce10bd10ac109b108a1079106810577f0710461035440302db3c2d044a821005138d91bae3022182107a3e0101bae3022182107a3e0102bae3022182107a3e0103ba0b12171d04f431d33ffa4030f8416f243032205612c70596820186a0f801de205612c70591299170e29228b39170e29227b39170e295225613c7059170e28ea45f063210df10ce10bd10ac109b108a1079106810571046103510247f046d40146d02db3ce0205612c70597018209c9c380b9923170e2e302205611c705e302592d0c0e10026430311111111311111110111211100f11110f0e11100e10df10ce10bd10ac109b108a107910681057104610354430db3cdb3c0d2d000c2691359134e2026c6c22211113a4a9381f5122db3c1110111211100f11110f0e11100e10df10ce10bd10ac109b108a10791068105710461035440302db3c0f2d0214db3cf82812708042db3c222b0228db3c1110111211100f11110f0e11100e551ddb3c112d010a708042db3c2904e6345b01d33ffa0030f8416f2430328200d41028927038df079205b3923570e216f2f48200ba3b015613baf2f4813bc85612821005f5e100a015be14f2f47f70235613530cdb3c531cdb3c5121a122a16d820afaf0807156144c13544bd0db3c8bf4d61726b6574706c616365206665658544c3313132914000ca8812710a904046cdb3c8b7526f79616c74798544c33db3c8bd53616c652070726f63656564738561159db3c8bf5075726368617365206368616e676581515151516018c21c2008ebd717002db3c1210246d50436d03c8cf8580ca00cf8440ce01fa028069cf40025c6e016eb0935bcf819d58cf8680cf8480f400f400cf81e2f400c901fb00925f03e21b0254db3c1110111211100f11110f0e11100e10df10ce10bd10ac109b108a107910681057505610341023db3c1a2d03fe31d33f30f8416f245b8200e9db325611c705f2f48200db2627f2f481188625b3f2f48200b5d5f8276f108210055d4a80bef2f41111111211111110111111100f11100f10ef10de10cd10bc10ab109a10891078106710561045103411134130db3c3605e302332e05b393216eb39170e2983420206ef2d08004de7f70546f70251819028857127f8d04531a5cdd1a5b99c818d85b98d95b1b195920561001db3c1111111211111110111111100f11100f10ef10de10cd10bc10ab109a10891078106705065503db3c1a2d039c0111150108820afaf08071db3c8d04531a5cdd1a5b99c818d85b98d95b1b195920561001db3c1111111211111110111111100f11100f10ef10de10cd10bc10ab109a10891078106705064134db3c291a2d0192820898968072fb02708100827003db3c413010246d50436d03c8cf8580ca00cf8440ce01fa028069cf40025c6e016eb0935bcf819d58cf8680cf8480f400f400cf81e2f400c901fb001b0142c87001cb1f6f00016f8c6d6f8c01db3c6f2201c993216eb396016f2259ccc9e8311c00b620d74a21d7499720c20022c200b18e48036f22807f22cf31ab02a105ab025155b60820c2009a20aa0215d71803ce4014de596f025341a1c20099c8016f025044a1aa028e123133c20099d430d020d74a21d749927020e2e2e85f03043ce302218210d53276dbbae3022182107a3e0002bae3020182107a3e0003ba1e21242702fe3157131112d33f31fa0030f8416f2410235f038200e9db215611c705f2f4811886279225b39170e2f2f4812cb722821005f5e100bef2f48200dc1828c000917f935328bbe2f2f4708042708810246d50436d03c8cf8580ca00cf8440ce01fa028069cf40025c6e016eb0935bcf819d58cf8680cf8480f400f400cf81e2f4001f20002200000000507269636520757064617465640158c901fb001110111211100f11110f0e11100e10df10ce10bd10ac109b108a107910681057104610354430db3c2d03f431d33f30f8422fc7058e855612db3cba923070e293206eb39170e28eca820186a0f801206ef2d0806d7080427088104510246d50436d03c8cf8580ca00cf8440ce01fa028069cf40025c6e016eb0935bcf819d58cf8680cf8480f400f400cf81e2f400c901fb00de1110111211100f11110f0e11100e551ddb3c22232d001482103932ba37aa2001b100380000000052657475726e6564204e46543a20676173206368616e676504fe31d33f30813bc8f8416f24135f038210042c1d80bef2f41112811d2a1114db3cb301111501f2f424b393226eb39170e28f3702206ef2d0806d2f0201111401db3c1110111211100f11110f0e11100e10df10ce10bd10ac109b108a107910681057104610354014db3ce0820082ab2593246eb39170e2f2f423206ef2d0802f25282d260006226eb3023002111401db3c1110111211100f11110f0e11100e551ddb3c282d02868f39d33ffa40fa40308200ca24f8425615c705f2f48200c3e22796225612c705b39170e2f2f412db3c1110111211100f11110f0e11100e551ddb3ce05f0f5f05f2c082282d010a708040db3c29012023ab1f82107265746eba927034dedb3c2a01082259db3c2b01b87f6d70db3c105810471036c8555082105fcc3d145007cb1f15cb3f13cecef40001fa02cec910246d50436d03c8cf8580ca00cf8440ce01fa028069cf40025c6e016eb0935bcf819d58cf8680cf8480f400f400cf81e2f400c901fb002c000ec87001cb00c9d001f6c87f01ca00111311121111111055e0011112011113ce01111001cb3fc809108f107e106d105c104b103a40fe5089ce16ce14ce58fa02cb0fcb0f01c8ce12ce58fa02cd14ca0012ca00ca00c858206e9430cf84809201cee258206e9430cf84809201cee25003206e9430cf84809201cee213cb1f5003fa0212cdcd2e0006c9ed54d5d81344');
+    const __code = Cell.fromHex('b5ee9c7241024b01001245000262ff008e88f4a413f4bcf2c80bed53208e9c30eda2edfb01d072d721d200d200fa4021103450666f04f86102f862e1ed43d90110020378a0020e020120030502f1b7a8fda89a1a400031d45b678ae2a2226222822262224222622242222222422222220222222201e22201eaa1d1c83f481020203ae01a803a1f481f481f481f401a61fa61fa803a1f481f481f4006020722070206e206c206a20687221362134aa0e17a2aa12e0e0e0dadae0dae0da5dc5b678ae20be1ed8a301104000221020148060802f1ad8ef6a268690000c7516d9e2b8a8889888a088988890889888908888889088888880888888807888807aa874720fd20408080eb806a00e87d207d207d207d006987e987ea00e87d207d207d0018081c881c081b881b081a881a1c884d884d2a8385e8aa84b8383836b6b836b83697716d9e2b882f87b628c01107000224020120090b02f0ab4ced44d0d200018ea2db3c57151113111411131112111311121111111211111110111111100f11100f550e8e41fa40810101d700d401d0fa40fa40fa40fa00d30fd30fd401d0fa40fa40fa003010391038103710361035103439109b109a55070bd155097070706d6d706d706d2ee2db3c57105f0f6c51110a00022503f8ab15ed44d0d200018ea2db3c57151113111411131112111311121111111211111110111111100f11100f550e8e41fa40810101d700d401d0fa40fa40fa40fa00d30fd30fd401d0fa40fa40fa003010391038103710361035103439109b109a55070bd155097070706d6d706d706d2ee2db3c57105710571057105710110c0d003e5614561456145614561456145614561456145614561456145614561456142f00445710571057105710571057105710571057105710571057105710571057105710554a02f1bad18ed44d0d200018ea2db3c57151113111411131112111311121111111211111110111111100f11100f550e8e41fa40810101d700d401d0fa40fa40fa40fa00d30fd30fd401d0fa40fa40fa003010391038103710361035103439109b109a55070bd155097070706d6d706d706d2ee2db3c57105f0f6c518110f00022303f6ed44d0d200018ea2db3c57151113111411131112111311121111111211111110111111100f11100f550e8e41fa40810101d700d401d0fa40fa40fa40fa00d30fd30fd401d0fa40fa40fa003010391038103710361035103439109b109a55070bd155097070706d6d706d706d2ee21116e3021114d70d1ff2e0822111131801f6fa40d33fd401d0fa40fa40fa40fa00d30fd30fd401d0fa40fa40fa003010391038103710361035103409d200d200d200d430d0d72c01916d93fa4001e201d72c01916d93fa4001e201d200d72c01916d93fa4001e201d31fd430d0d72c01916d93fa4001e201fa00301113111511131113111411131111111211111200281110111111100f11100f10ef10de10cd10bc10ab03a411148020d721f8425611c70593226eb39170e28e8321db3c923070e2e3001112111411121111111311111110111211100f11110f0e11100e551dc87f01ca0011151114111311121111111055e0db3cc9ed54141549014221d749c160925b70e001d31fd33f300182105fcc3d14ba8e8401db3cba925b70e23a03e2820186a0f80121206ef2d0801113111411131112111311121111111211111110111111100f11100f10ef10de10cd10bc10ab109a108910781067105610451034111541305615db3c336d278e948bc52657475726e656420676173801111601db3ce30e02111402111311121111111055e01e4016018070804270880411190410246d50436d03c8cf8580ca00cf8440ce01fa028069cf40025c6e016eb0935bcf819d58cf8680cf8480f400f400cf81e2f400c901fb001700200000000052657475726e65642067617304f682107a3e0001ba8edc5b8200ca24f8425614c705f2f4815e3b08b318f2f41111111311111110111211100f11110f0e11100e10df10ce10bd10ac109b108a10797f091068105710461035440302c87f01ca0011151114111311121111111055e0db3cc9ed54e021821005138d91bae3022182107a3e0101bae302214919222804ce31d33ffa4030f8416f243032205614c7059935820186a0f8016d05de205614c705912b9170e2922ab39170e29229b39170e295225615c7059170e2e302205614c70591269170e2e302205614c7059d018209c9c380b9917f922ab3e2923170e2e302205613c7051a1b1d1f018a10455f0532340f11110f0e11100e10df10ce10bd10ac109b108a10791068105710467f06103510246d046d4313c87f01ca0011151114111311121111111055e0db3cc9ed544902e810235f03708042708810246d50436d03c8cf8580ca00cf8440ce01fa028069cf40025c6e016eb0935bcf819d58cf8680cf8480f400f400cf81e2f400c901fb001112111411121111111311111110111211100f11110f0e11100e551dc87f01ca0011151114111311121111111055e0db3cc9ed541c490042000000004e4654206e6f742072657475726e65643a2061736b20737570706f727402a830311113111511131112111411121111111311111110111211100f11110f0e11100e10df10ce10bd10ac109b108a107910681057104610354430db3cc87f01ca0011151114111311121111111055e0db3cc9ed541e49000c2891329136e204f28f5732332202a4a9381f5133db3c1112111411121111111311111110111211100f11110f0e11100e10df10ce10bd10ac109b108a10791068105710461035443302c87f01ca0011151114111311121111111055e0db3cc9ed54e059db3c1112111411121111111311111110111211100f11110f0e11100e551d39492021010a708042db3c450130c87f01ca0011151114111311121111111055e0db3cc9ed544904fa313504d33f31fa0030f8416f2430328200d4102a92703adf099207b3923770e218f2f425db3c8200ba3b015615baf2f4813bc85614821005f5e100a017be16f2f47f70255615530edb3c531edb3c5121a122a11114111611141113111511131112111611121111111511111110111611100f11150f0e11160e0d11150d2324242500188200e15801fa4430c000f2f4000ca8812710a90404ca0c11160c0b11150b0a11160a091115095e341036103403111603021116020111170111185615db3c8bf4d61726b6574706c6163652066656582c02111901db3c8b7526f79616c747982c02111701db3c8bd53616c652070726f636565647385611021118012b27272603bcdb3c8bf5075726368617365206368616e6765801111301db3c1110111411100f11130f0e11120e0d11110d0c11100c10bf10ae109d108c107b106a1059104810374614400503c87f01ca0011151114111311121111111055e0db3cc9ed54274049018c21c2008ebd717002db3c1210246d50436d03c8cf8580ca00cf8440ce01fa028069cf40025c6e016eb0935bcf819d58cf8680cf8480f400f400cf81e2f400c901fb00925f03e241044a82107a3e0102bae3022182107a3e0103bae302218210d53276dbbae3022182107a3e0002ba2930333604e85bf8416f245b8200e9db325612c705f2f48200db2628f2f481188626b3f2f48200b5d527b3917f9bf8276f108210055d4a80bee2f2f41112111411121111111311111110111211100f11110f0e11100e551ddb3c3807e3027f288e8c36377056115612497018db3c9a256eb394316d5055de07e23e2a2b2e02787f256eb394316d5055de8d04531a5cdd1a5b99c818d85b98d95b1b195920561301db3c07c87f01ca0011151114111311121111111055e0db3cc9ed54404903f21113111511131112111411121111111511111110111411100f11150f0e11140e0d11150d0c11140c0b11150b0a11140a09111509081114080711150706111406051115050411140403111503021114020111150111148200916b1116db3c3233b301111501f2f46d56131115a4a9381f56100111155615db3c3e2c2d021adb3cf82812820afaf08071db3c3a4700681112111411121111111311111110111211100f11110f0e11100e10df10ce10bd10ac109b108a1079106810571046103510244300033c89561301db3cc87f01ca0011151114111311121111111055e0db3cc9ed542f404900224c697374696e672063616e63656c6c656402fe3157151114d33f31fa0030f8416f2410235f038200e9db215613c705f2f4811886299227b39170e2f2f4812cb722821005f5e100bef2f48200dc182ac000917f93532abbe2f2f4708042708810246d50436d03c8cf8580ca00cf8440ce01fa028069cf40025c6e016eb0935bcf819d58cf8680cf8480f400f400cf81e2f400313200220000000050726963652075706461746564019cc901fb001112111411121111111311111110111211100f11110f0e11100e10df10ce10bd10ac109b108a107910681057104610354430c87f01ca0011151114111311121111111055e0db3cc9ed544903f831d33f30f8425611c7058e8421db3cba923070e293216eb39170e28ecc820186a0f80101206ef2d0806d7080427088104510246d50436d03c8cf8580ca00cf8440ce01fa028069cf40025c6e016eb0935bcf819d58cf8680cf8480f400f400cf81e2f400c901fb0001de1112111411121111111311111110111211103a34350038000000004e4654207472616e736665723a20676173206368616e676501440f11110f0e11100e551dc87f01ca0011151114111311121111111055e0db3cc9ed54490226e3020182107a3e0003bae3025f0f5f07f2c082373c04fc5b813bc8f8416f24135f038210042c1d80bef2f41112111311121111111211111110111111100f11100f550e811d2a1115db3c3403b301111501f2f425b393236eb39170e2e302820082ab269456146eb39170e2f2f41113206ef2d0806d211115a4a9381f5611541033db3c1113111411131112111311121111111211113e38393b02c003206ef2d0806d544115a4a9381f5611541033db3c1113111411131112111311121111111211111110111111100f11100f10ef10de10cd10bc10ab109a1089107810670506103458c87f01ca0011151114111311121111111055e0db3cc9ed5439490214db3cf82812708040db3c3a47001482103932ba37aa2001b101761110111111100f11100f10ef10de10cd10bc10ab109a10891078106710561045103458c87f01ca0011151114111311121111111055e0db3cc9ed544903c8d33ffa40fa40308200ca24f8425617c705f2f4813bc8f8416f24135f038210042c1d80bef2f4215613c705e30012db3c1112111411121111111311111110111211100f11110f0e11100e551dc87f01ca0011151114111311121111111055e0db3cc9ed543d444903fe1113111511131112111411121111111511111110111411100f11150f0e11140e0d11150d0c11140c0b11150b0a11140a09111509081114080711150706111406051115050411140403111503021114020111150111168200916b1118db3c3504b301111801f2f48200c3e227b392246e9170e29356176e9170e2f2f425e3033e3f430006236eb303c63511137f11137f1116db3c8be4c697374696e6720636c6f736564852f0db3c1110111411100f11130f0e11120e0d11110d0c11100c10bf10ae109d108c107b106a10595e3446505e21c87f01ca0011151114111311121111111055e0db3cc9ed54db314440490192820898968072fb02708100827003db3c413010246d50436d03c8cf8580ca00cf8440ce01fa028069cf40025c6e016eb0935bcf819d58cf8680cf8480f400f400cf81e2f400c901fb00410142c87001cb1f6f00016f8c6d6f8c01db3c6f2201c993216eb396016f2259ccc9e8314200b620d74a21d7499720c20022c200b18e48036f22807f22cf31ab02a105ab025155b60820c2009a20aa0215d71803ce4014de596f025341a1c20099c8016f025044a1aa028e123133c20099d430d020d74a21d749927020e2e2e85f03007802111602021115021112111411121111111311111110111211100f11110f0e11100e10df10ce10bd10ac109b108a107910681057104610357f445503010a708040db3c45012023ab1f82107265746eba927034dedb3c4601082259db3c4701b87f6d70db3c105810471036c8555082105fcc3d145007cb1f15cb3f13cecef40001fa02cec910246d50436d03c8cf8580ca00cf8440ce01fa028069cf40025c6e016eb0935bcf819d58cf8680cf8480f400f400cf81e2f400c901fb0048000ec87001cb00c9d001f6011114011115ce01111201cb3fc8090811110807111007106f105e104d103c4ba05089ce16ce14ce58fa02cb0fcb0f01c8ce12ce58fa02cd18ca0016ca0014ca00c85003206e9430cf84809201cee201206e9430cf84809201cee212ca0058206e9430cf84809201cee213cb1fc85004206e9430cf84809201cee24a00105004fa0212cdcdcd7a2a0aed');
     const builder = beginCell();
     builder.storeUint(0, 1);
     initSale_init_args({ $$type: 'Sale_init_args', registry, id, cfg })(builder);
@@ -3389,15 +3434,15 @@ const Sale_types: ABIType[] = [
     {"name":"CancelSale","header":2050883842,"fields":[{"name":"queryId","type":{"kind":"simple","type":"uint","optional":false,"format":64}}]},
     {"name":"ChangePrice","header":2050883843,"fields":[{"name":"queryId","type":{"kind":"simple","type":"uint","optional":false,"format":64}},{"name":"newPrice","type":{"kind":"simple","type":"uint","optional":false,"format":"coins"}}]},
     {"name":"SaleState","header":null,"fields":[{"name":"registry","type":{"kind":"simple","type":"address","optional":false}},{"name":"id","type":{"kind":"simple","type":"uint","optional":false,"format":64}},{"name":"cfg","type":{"kind":"simple","type":"SaleConfig","optional":false}},{"name":"deployed","type":{"kind":"simple","type":"bool","optional":false}},{"name":"active","type":{"kind":"simple","type":"bool","optional":false}},{"name":"closed","type":{"kind":"simple","type":"bool","optional":false}},{"name":"nftTo","type":{"kind":"simple","type":"address","optional":true}},{"name":"price","type":{"kind":"simple","type":"uint","optional":false,"format":"coins"}}]},
-    {"name":"Sale$Data","header":null,"fields":[{"name":"registry","type":{"kind":"simple","type":"address","optional":false}},{"name":"id","type":{"kind":"simple","type":"uint","optional":false,"format":64}},{"name":"cfg","type":{"kind":"simple","type":"SaleConfig","optional":false}},{"name":"deployed","type":{"kind":"simple","type":"bool","optional":false}},{"name":"active","type":{"kind":"simple","type":"bool","optional":false}},{"name":"closed","type":{"kind":"simple","type":"bool","optional":false}},{"name":"nftTo","type":{"kind":"simple","type":"address","optional":true}},{"name":"strayFrom","type":{"kind":"simple","type":"address","optional":true}},{"name":"returningTo","type":{"kind":"simple","type":"address","optional":true}},{"name":"returnSeq","type":{"kind":"simple","type":"uint","optional":false,"format":32}},{"name":"price","type":{"kind":"simple","type":"uint","optional":false,"format":"coins"}}]},
+    {"name":"Sale$Data","header":null,"fields":[{"name":"registry","type":{"kind":"simple","type":"address","optional":false}},{"name":"id","type":{"kind":"simple","type":"uint","optional":false,"format":64}},{"name":"cfg","type":{"kind":"simple","type":"SaleConfig","optional":false}},{"name":"deployed","type":{"kind":"simple","type":"bool","optional":false}},{"name":"active","type":{"kind":"simple","type":"bool","optional":false}},{"name":"closed","type":{"kind":"simple","type":"bool","optional":false}},{"name":"nftTo","type":{"kind":"simple","type":"address","optional":true}},{"name":"strayFrom","type":{"kind":"simple","type":"address","optional":true}},{"name":"nftRescued","type":{"kind":"simple","type":"bool","optional":false}},{"name":"returningTo","type":{"kind":"simple","type":"address","optional":true}},{"name":"returnSeq","type":{"kind":"simple","type":"uint","optional":false,"format":32}},{"name":"owedTo","type":{"kind":"simple","type":"address","optional":true}},{"name":"price","type":{"kind":"simple","type":"uint","optional":false,"format":"coins"}}]},
     {"name":"CloseOffer","header":2050884097,"fields":[{"name":"queryId","type":{"kind":"simple","type":"uint","optional":false,"format":64}}]},
     {"name":"OfferState","header":null,"fields":[{"name":"registry","type":{"kind":"simple","type":"address","optional":false}},{"name":"id","type":{"kind":"simple","type":"uint","optional":false,"format":64}},{"name":"cfg","type":{"kind":"simple","type":"OfferConfig","optional":false}},{"name":"deployed","type":{"kind":"simple","type":"bool","optional":false}},{"name":"closed","type":{"kind":"simple","type":"bool","optional":false}},{"name":"nftTo","type":{"kind":"simple","type":"address","optional":true}}]},
-    {"name":"Offer$Data","header":null,"fields":[{"name":"registry","type":{"kind":"simple","type":"address","optional":false}},{"name":"id","type":{"kind":"simple","type":"uint","optional":false,"format":64}},{"name":"cfg","type":{"kind":"simple","type":"OfferConfig","optional":false}},{"name":"deployed","type":{"kind":"simple","type":"bool","optional":false}},{"name":"closed","type":{"kind":"simple","type":"bool","optional":false}},{"name":"nftTo","type":{"kind":"simple","type":"address","optional":true}},{"name":"strayFrom","type":{"kind":"simple","type":"address","optional":true}},{"name":"returningTo","type":{"kind":"simple","type":"address","optional":true}},{"name":"returnSeq","type":{"kind":"simple","type":"uint","optional":false,"format":32}}]},
+    {"name":"Offer$Data","header":null,"fields":[{"name":"registry","type":{"kind":"simple","type":"address","optional":false}},{"name":"id","type":{"kind":"simple","type":"uint","optional":false,"format":64}},{"name":"cfg","type":{"kind":"simple","type":"OfferConfig","optional":false}},{"name":"deployed","type":{"kind":"simple","type":"bool","optional":false}},{"name":"closed","type":{"kind":"simple","type":"bool","optional":false}},{"name":"nftTo","type":{"kind":"simple","type":"address","optional":true}},{"name":"strayFrom","type":{"kind":"simple","type":"address","optional":true}},{"name":"nftRescued","type":{"kind":"simple","type":"bool","optional":false}},{"name":"returningTo","type":{"kind":"simple","type":"address","optional":true}},{"name":"returnSeq","type":{"kind":"simple","type":"uint","optional":false,"format":32}},{"name":"owedTo","type":{"kind":"simple","type":"address","optional":true}}]},
     {"name":"DealCommit","header":2050884353,"fields":[{"name":"queryId","type":{"kind":"simple","type":"uint","optional":false,"format":64}}]},
     {"name":"DealPay","header":2050884354,"fields":[{"name":"queryId","type":{"kind":"simple","type":"uint","optional":false,"format":64}},{"name":"expectedPrice","type":{"kind":"simple","type":"uint","optional":false,"format":"coins"}}]},
     {"name":"DealClose","header":2050884355,"fields":[{"name":"queryId","type":{"kind":"simple","type":"uint","optional":false,"format":64}}]},
     {"name":"DealState","header":null,"fields":[{"name":"registry","type":{"kind":"simple","type":"address","optional":false}},{"name":"id","type":{"kind":"simple","type":"uint","optional":false,"format":64}},{"name":"cfg","type":{"kind":"simple","type":"DealConfig","optional":false}},{"name":"deployed","type":{"kind":"simple","type":"bool","optional":false}},{"name":"sellerDeposited","type":{"kind":"simple","type":"bool","optional":false}},{"name":"buyerCommitted","type":{"kind":"simple","type":"bool","optional":false}},{"name":"buyerPaid","type":{"kind":"simple","type":"bool","optional":false}},{"name":"closed","type":{"kind":"simple","type":"bool","optional":false}},{"name":"nftTo","type":{"kind":"simple","type":"address","optional":true}},{"name":"buyerExtra","type":{"kind":"simple","type":"int","optional":false,"format":257}}]},
-    {"name":"Deal$Data","header":null,"fields":[{"name":"registry","type":{"kind":"simple","type":"address","optional":false}},{"name":"id","type":{"kind":"simple","type":"uint","optional":false,"format":64}},{"name":"cfg","type":{"kind":"simple","type":"DealConfig","optional":false}},{"name":"deployed","type":{"kind":"simple","type":"bool","optional":false}},{"name":"sellerDeposited","type":{"kind":"simple","type":"bool","optional":false}},{"name":"buyerCommitted","type":{"kind":"simple","type":"bool","optional":false}},{"name":"buyerPaid","type":{"kind":"simple","type":"bool","optional":false}},{"name":"closed","type":{"kind":"simple","type":"bool","optional":false}},{"name":"nftTo","type":{"kind":"simple","type":"address","optional":true}},{"name":"strayFrom","type":{"kind":"simple","type":"address","optional":true}},{"name":"returningTo","type":{"kind":"simple","type":"address","optional":true}},{"name":"returnSeq","type":{"kind":"simple","type":"uint","optional":false,"format":32}},{"name":"buyerExtra","type":{"kind":"simple","type":"uint","optional":false,"format":"coins"}}]},
+    {"name":"Deal$Data","header":null,"fields":[{"name":"registry","type":{"kind":"simple","type":"address","optional":false}},{"name":"id","type":{"kind":"simple","type":"uint","optional":false,"format":64}},{"name":"cfg","type":{"kind":"simple","type":"DealConfig","optional":false}},{"name":"deployed","type":{"kind":"simple","type":"bool","optional":false}},{"name":"sellerDeposited","type":{"kind":"simple","type":"bool","optional":false}},{"name":"buyerCommitted","type":{"kind":"simple","type":"bool","optional":false}},{"name":"buyerPaid","type":{"kind":"simple","type":"bool","optional":false}},{"name":"closed","type":{"kind":"simple","type":"bool","optional":false}},{"name":"nftTo","type":{"kind":"simple","type":"address","optional":true}},{"name":"strayFrom","type":{"kind":"simple","type":"address","optional":true}},{"name":"nftRescued","type":{"kind":"simple","type":"bool","optional":false}},{"name":"returningTo","type":{"kind":"simple","type":"address","optional":true}},{"name":"returnSeq","type":{"kind":"simple","type":"uint","optional":false,"format":32}},{"name":"owedTo","type":{"kind":"simple","type":"address","optional":true}},{"name":"buyerExtra","type":{"kind":"simple","type":"uint","optional":false,"format":"coins"}}]},
     {"name":"CollectionCfg","header":null,"fields":[{"name":"feeBps","type":{"kind":"simple","type":"uint","optional":false,"format":16}},{"name":"royaltyBps","type":{"kind":"simple","type":"uint","optional":false,"format":16}},{"name":"royaltyAddr","type":{"kind":"simple","type":"address","optional":false}}]},
     {"name":"MarketConfig","header":null,"fields":[{"name":"owner","type":{"kind":"simple","type":"address","optional":false}},{"name":"pendingOwner","type":{"kind":"simple","type":"address","optional":true}},{"name":"feeWallet","type":{"kind":"simple","type":"address","optional":false}},{"name":"defaultFeeBps","type":{"kind":"simple","type":"uint","optional":false,"format":16}},{"name":"otcFeeBps","type":{"kind":"simple","type":"uint","optional":false,"format":16}},{"name":"otcMinFee","type":{"kind":"simple","type":"uint","optional":false,"format":"coins"}},{"name":"maxPrice","type":{"kind":"simple","type":"uint","optional":false,"format":"coins"}},{"name":"paused","type":{"kind":"simple","type":"bool","optional":false}},{"name":"nextId","type":{"kind":"simple","type":"uint","optional":false,"format":64}}]},
     {"name":"CreateSale","header":2050887681,"fields":[{"name":"queryId","type":{"kind":"simple","type":"uint","optional":false,"format":64}},{"name":"nft","type":{"kind":"simple","type":"address","optional":false}},{"name":"collection","type":{"kind":"simple","type":"address","optional":false}},{"name":"price","type":{"kind":"simple","type":"uint","optional":false,"format":"coins"}}]},
@@ -3412,7 +3457,7 @@ const Sale_types: ABIType[] = [
     {"name":"ProposeOwner","header":2050887943,"fields":[{"name":"newOwner","type":{"kind":"simple","type":"address","optional":false}}]},
     {"name":"AcceptOwner","header":2050887944,"fields":[]},
     {"name":"RescueStrayVia","header":2050887945,"fields":[{"name":"target","type":{"kind":"simple","type":"address","optional":false}},{"name":"queryId","type":{"kind":"simple","type":"uint","optional":false,"format":64}},{"name":"nft","type":{"kind":"simple","type":"address","optional":false}},{"name":"to","type":{"kind":"simple","type":"address","optional":false}}]},
-    {"name":"RescueLogged","header":2050887952,"fields":[{"name":"target","type":{"kind":"simple","type":"address","optional":false}},{"name":"nft","type":{"kind":"simple","type":"address","optional":false}},{"name":"to","type":{"kind":"simple","type":"address","optional":false}}]},
+    {"name":"RescueRequested","header":2050887952,"fields":[{"name":"target","type":{"kind":"simple","type":"address","optional":false}},{"name":"nft","type":{"kind":"simple","type":"address","optional":false}},{"name":"to","type":{"kind":"simple","type":"address","optional":false}}]},
     {"name":"Marketplace$Data","header":null,"fields":[{"name":"owner","type":{"kind":"simple","type":"address","optional":false}},{"name":"pendingOwner","type":{"kind":"simple","type":"address","optional":true}},{"name":"feeWallet","type":{"kind":"simple","type":"address","optional":false}},{"name":"defaultFeeBps","type":{"kind":"simple","type":"uint","optional":false,"format":16}},{"name":"otcFeeBps","type":{"kind":"simple","type":"uint","optional":false,"format":16}},{"name":"otcMinFee","type":{"kind":"simple","type":"uint","optional":false,"format":"coins"}},{"name":"maxPrice","type":{"kind":"simple","type":"uint","optional":false,"format":"coins"}},{"name":"paused","type":{"kind":"simple","type":"bool","optional":false}},{"name":"nextId","type":{"kind":"simple","type":"uint","optional":false,"format":64}},{"name":"collections","type":{"kind":"dict","key":"address","value":"CollectionCfg","valueFormat":"ref"}}]},
 ]
 
@@ -3442,14 +3487,22 @@ const Sale_opcodes = {
     "ProposeOwner": 2050887943,
     "AcceptOwner": 2050887944,
     "RescueStrayVia": 2050887945,
-    "RescueLogged": 2050887952,
+    "RescueRequested": 2050887952,
 }
 
 const Sale_getters: ABIGetter[] = [
+    {"name":"owedTo","methodId":73031,"arguments":[],"returnType":{"kind":"simple","type":"address","optional":true}},
+    {"name":"returningTo","methodId":93464,"arguments":[],"returnType":{"kind":"simple","type":"address","optional":true}},
+    {"name":"nftRescued","methodId":74525,"arguments":[],"returnType":{"kind":"simple","type":"bool","optional":false}},
+    {"name":"strayFrom","methodId":76620,"arguments":[],"returnType":{"kind":"simple","type":"address","optional":true}},
     {"name":"state","methodId":77589,"arguments":[],"returnType":{"kind":"simple","type":"SaleState","optional":false}},
 ]
 
 export const Sale_getterMapping: { [key: string]: string } = {
+    'owedTo': 'getOwedTo',
+    'returningTo': 'getReturningTo',
+    'nftRescued': 'getNftRescued',
+    'strayFrom': 'getStrayFrom',
     'state': 'getState',
 }
 
@@ -3548,6 +3601,34 @@ export class Sale implements Contract {
         
         await provider.internal(via, { ...args, body: body });
         
+    }
+    
+    async getOwedTo(provider: ContractProvider) {
+        const builder = new TupleBuilder();
+        const source = (await provider.get('owedTo', builder.build())).stack;
+        const result = source.readAddressOpt();
+        return result;
+    }
+    
+    async getReturningTo(provider: ContractProvider) {
+        const builder = new TupleBuilder();
+        const source = (await provider.get('returningTo', builder.build())).stack;
+        const result = source.readAddressOpt();
+        return result;
+    }
+    
+    async getNftRescued(provider: ContractProvider) {
+        const builder = new TupleBuilder();
+        const source = (await provider.get('nftRescued', builder.build())).stack;
+        const result = source.readBoolean();
+        return result;
+    }
+    
+    async getStrayFrom(provider: ContractProvider) {
+        const builder = new TupleBuilder();
+        const source = (await provider.get('strayFrom', builder.build())).stack;
+        const result = source.readAddressOpt();
+        return result;
     }
     
     async getState(provider: ContractProvider) {
