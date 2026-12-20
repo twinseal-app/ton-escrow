@@ -36,7 +36,7 @@ fix this file in the same pull request.
 | Telegram bot | **@TwinsealBot** (name "Twinseal") | Menu button "Open Twinseal" and main Mini App both point to the app; avatar, description, about text and 6 preview images set |
 | App | **https://app.twinseal.app** (old https://twinseal.pages.dev forwards) | Serves commit `bc0ab5f` (PR #24); title "Twinseal"; no "Pactly" in the bundle; mainnet registry built in; toncenter key built in |
 | TON Connect name | "Twinseal", icon `https://twinseal.pages.dev/icon.png` | `/tonconnect-manifest.json` |
-| Mainnet registry | `EQB6U6IYcHaIbNFuFxgKVf2DTDhl-bEpk9akSyo69K0ni9W3` (deployed 5 Dec 2026) | `config/registry.mainnet.json` |
+| Mainnet registry | `EQDugWPoiq-v9bxWJF_0c-GZlWRBJenA26Tv4iMd8oH5P5u0` (contract version 2, deployed 20 Dec 2026; the first one `EQB6U6IYcHaIbNFuFxgKVf2DTDhl-bEpk9akSyo69K0ni9W3` from 5 Dec is paused and listed under retired in the config) | `config/registry.mainnet.json` |
 | Owner of the registry | 2-of-3 multisig `EQBDG1V9-vl19kRoapjwidMqgxMt7Bqm18tEMpjDVzjdfqhr`, made on multisig.ton.org. Signers: owner's daily phone, home PC, and a backup phone kept apart | |
 | Fee wallet | `UQA9glRQICLj3BXhg82VIPIs2GoKqXbPTeyNIu3C_DQi84MW` | |
 | Earlier mainnet registry | `EQDgx_VvK8KsGBJ3w3safD1H8DPZp-uwK7gHbEanMwoW2_mR`, paused (multisig order #3), never held a trade | |
