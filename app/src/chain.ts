@@ -14,7 +14,7 @@ import { storeStateInit } from '@ton/core';
 import { Sale, SaleState, storeBuy, storeCancelSale, storeChangePrice, storeNftTransfer, storeRetryDelivery } from './contracts/Marketplace_Sale';
 import { Offer, OfferState, storeCloseOffer } from './contracts/Marketplace_Offer';
 import { Deal, DealState, storeDealCommit, storeDealPay, storeDealClose } from './contracts/Marketplace_Deal';
-import { CodeInfo, Kind, Version, codeTable, knownContractRefusal, rescueTargetRefusal, tradeAddress, v1Code } from './contractVersions';
+import { CodeInfo, Kind, codeTable, knownContractRefusal, rescueTargetRefusal, tradeAddress, v1Code } from './contractVersions';
 export { rescueTargetRefusal } from './contractVersions';
 
 export const client = new TonClient({ endpoint: ENDPOINT, apiKey: TONCENTER_KEY || undefined, httpAdapter: throttledAdapter(!!TONCENTER_KEY) });
