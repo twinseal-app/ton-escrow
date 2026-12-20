@@ -15,7 +15,7 @@
 // Suggest a price stays a typed text inside the lock ("Proposal: 12.5 GRAM, valid 24h"), parsed by
 //           chatCore.ts as before; link and address warnings are computed here on the phone.
 
-import { AccountKey, Network, OpenedMessage, e2eeReady, fromB64, openMessage, parseEnvelope, sealMessage, toB64 } from './core';
+import { AccountKey, Network, OpenedMessage, e2eeReady, fromB64, messageHash, openMessage, parseEnvelope, sealMessage, toB64 } from './core';
 import { ackSignedBytes } from './envelope';
 import { CryptoFns, KEY32_RE, LogState, StoredEntry, b64url, canonical, fromB64url, parseEntry } from './keylog';
 import { messageFlags } from './flags';
@@ -88,6 +88,10 @@ export type SessionOpts = {
 
 export class LockedChat {
     private known = new Set<string>();     // message hashes received or sent (b64url)
+    // Hashes of rows that reached this device but that it can't open (e.g. sent before this device joined, to
+    // keys it never had). The server did deliver them, so they are not "missing"; they never count as seen in
+    // this device's own read receipts or as reportable (20 Dec 2026: false "missing" box after a phone change).
+    private arrived = new Set<string>();
     private reportable = new Set<string>(); // hashes receive() accepted: opened, signed, from a device in the sender's log
     private heads = new Set<string>();     // newest messages nobody has referred to yet
     private referenced = new Set<string>();
@@ -323,6 +327,9 @@ export class LockedChat {
                 opened = openMessage(bytes, acc, { network: this.o.net, chatId: this.o.chatId, wallets: [this.o.me, this.o.peer] });
             } catch (e: any) {
                 reason = e?.message ?? reason;
+                // The hash covers the whole envelope, so only the exact message the other side sent can match
+                // a hash in their "seen" list: the server can't fake having delivered it.
+                try { this.arrived.add(b64url(messageHash(fromB64(row.envelope)))); } catch { /* not even readable bytes */ }
             }
             if (!opened) { out.problems.push({ seq: row.seq, reason }); continue; }
             const h = opened.header;
@@ -373,12 +380,12 @@ export class LockedChat {
         return out;
     }
 
-    /** Has this device received or sent the message with this hash? */
-    knows(hash: string): boolean { return this.known.has(hash); }
+    /** Has this device received or sent the message with this hash, or received it without being able to open it? */
+    knows(hash: string): boolean { return this.known.has(hash) || this.arrived.has(hash); }
 
     /** Messages that later messages point to but that never reached this device. */
     missingNow(): string[] {
-        return [...this.referenced].filter((x) => !this.known.has(x));
+        return [...this.referenced].filter((x) => !this.knows(x));
     }
 
     /**
@@ -434,7 +441,7 @@ export class LockedChat {
             let ok = false;
             try { ok = await c.ed25519Verify(fromB64url(a.sig), ackSignedBytes(a.ack), fromB64url(o.device)); } catch { ok = false; }
             if (!ok) { bad++; continue; }
-            for (const h of o.seen as string[]) if (!this.known.has(h)) missing.add(h);
+            for (const h of o.seen as string[]) if (!this.knows(h)) missing.add(h);
         }
         return { missing: [...missing], bad };
     }

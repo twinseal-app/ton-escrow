@@ -354,6 +354,39 @@ describe('locked messages: what the server cannot get away with (item 60)', () =
         expect((await sA.checkAcks(forged, C)).bad).toBe(1);
     });
 
+    it('20 Dec 2026: on a new phone, old messages it cannot open are not "missing"; a really hidden one still is', async () => {
+        const { a1, sB } = await ready();
+        await sB.send('old 1');
+        await sB.send('old 2');
+        await sB.receive(await bob.rows(chatId));
+        await sB.sendAck(); // the seller's receipt names both old messages
+        // the buyer sets up a new phone with the wallet only: it gets no older keys
+        const a2 = await alice.addDevice('A new phone');
+        const sA2 = await alice.session(chatId, bob, a2);
+        const acks = async () => (await call(alice.tg, 'GET', `/api/chats/${chatId}`)).data.acks ?? [];
+        const r = await sA2.receive(await alice.rows(chatId));
+        expect(r.messages).toEqual([]);
+        expect(r.problems.length).toBe(2); // shown as "can't be opened on this device"
+        expect(r.missing).toEqual([]);
+        expect(sA2.missingNow()).toEqual([]);
+        const c1 = await sA2.checkAcks(await acks(), C);
+        expect(c1.bad).toBe(0);
+        expect(c1.missing).toEqual([]);
+        // they never count as read or reportable on the new phone
+        const own = JSON.parse((await sA2.makeAck()).ack);
+        expect(own.seen).toEqual([]);
+        expect(await sA2.reveal(await alice.rows(chatId))).toEqual([]);
+        // a new message the server holds back is still caught
+        await sB.send('new, hidden');
+        await sB.receive(await bob.rows(chatId));
+        await sB.sendAck();
+        const sA3 = await alice.session(chatId, bob, a2);
+        const rows = await alice.rows(chatId);
+        await sA3.receive(rows.slice(0, 2));
+        expect((await sA3.checkAcks(await acks(), C)).missing.length).toBe(1);
+        void a1;
+    });
+
     it('a hidden message also shows as missing when a later message refers to it', async () => {
         const { sA, sB } = await ready();
         await sB.send('m1');
