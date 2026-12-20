@@ -12,7 +12,6 @@
 //
 // Like the chat, this can never move GRAM or items: no wallet, no keys, read-only blockchain access.
 import { Address, contractAddress, toNano } from '@ton/core';
-import { Sale } from '../../build/Marketplace/Marketplace_Sale';
 import { ChainReads, ChainUnavailable, saleHashFor } from './chain';
 import { registryVersion, tradeAddress } from '../../scripts/contractVersions';
 
