@@ -12,9 +12,7 @@
 // Cancelled listings, withdrawn offers and refunded deals are not sales. The item must be in an allowed
 // collection that confirms it; its name comes from its own on-chain name (like listing alerts).
 import { Address, contractAddress } from '@ton/core';
-import { Sale } from '../../build/Marketplace/Marketplace_Sale';
 import { Offer } from '../../build/Marketplace/Marketplace_Offer';
-import { Deal } from '../../build/Marketplace/Marketplace_Deal';
 import { ChainUnavailable, DEAL_CODE_HASHES, SALE_CODE_HASHES } from './chain';
 import { Kind, V1_REGISTRIES, registryVersion, tradeAddress, v1Hash } from '../../scripts/contractVersions';
 import { KIND_WORD, gram, itemLabel, kindOf } from './items';
