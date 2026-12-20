@@ -27,7 +27,7 @@ export function NftPicker({ me, value, onPick, paste }: { me: string; value: str
         setList(null); setFailed(false);
         if (!me) return;
         let live = true;
-        ownedNfts(Address.parse(me)).then((l) => { if (live) setList(l); }).catch(() => { if (live) setFailed(true); });
+        ownedNfts(Address.parse(me), 500, (first) => { if (live) setList(first); }).then((l) => { if (live) setList(l); }).catch(() => { if (live) setFailed(true); });
         return () => { live = false; };
     }, [me, attempt]);
 

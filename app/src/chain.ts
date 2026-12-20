@@ -330,7 +330,7 @@ export function nftImage(nft: Address | string | null | undefined): string | nul
 
 /** NFTs the wallet owns right now, from toncenter's indexer, vetted collections first.
  *  Read-only and best effort: a failed lookup just leaves the address box. */
-export async function ownedNfts(owner: Address, max = 500): Promise<OwnedNft[]> {
+export async function ownedNfts(owner: Address, max = 500, onFirst?: (l: OwnedNft[]) => void): Promise<OwnedNft[]> {
     const out: OwnedNft[] = [];
     for (let offset = 0; offset < max; offset += 100) {
         const url = `${INDEX_API}/nft/items?owner_address=${encodeURIComponent(owner.toRawString())}&limit=100&offset=${offset}`;
@@ -353,6 +353,14 @@ export async function ownedNfts(owner: Address, max = 500): Promise<OwnedNft[]> 
         }
         if (items.length < 100) break;
     }
+    const sortOwned = (l: OwnedNft[]) => l.sort((a, b) => Number(!!b.collectionName) - Number(!!a.collectionName) || a.name.localeCompare(b.name));
+    // Show the list straight away (owner's test, 20 Dec 2026: a wallet with 115 NFTs waited about a minute on
+    // "Loading your items…" while every claimed item was checked one by one). Until its collection confirms
+    // it, a claimed item carries " (unverified)", as before; the Sell screen checks the picked item itself
+    // before anything is signed, so showing the list early changes no safety check.
+    if (onFirst && out.some((o) => needsProof.has(o.address.toRawString()) && !proven.has(o.address.toRawString()))) {
+        onFirst(sortOwned(out.map((o) => ({ ...o, name: shownLabel(o.address.toRawString(), o.name) }))));
+    }
     // Items that claim a known collection: ask the collection (first ones first). A refused claim
     // leaves the known group; an item not checked yet keeps " (unverified)" on its name.
     await proveItems(out.map((o) => o.address), 40);
@@ -365,8 +373,7 @@ export async function ownedNfts(owner: Address, max = 500): Promise<OwnedNft[]> 
         }
         o.name = shownLabel(k, o.name);
     }
-    out.sort((a, b) => Number(!!b.collectionName) - Number(!!a.collectionName) || a.name.localeCompare(b.name));
-    return out;
+    return sortOwned(out);
 }
 
 /**
