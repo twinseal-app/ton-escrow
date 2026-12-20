@@ -114,6 +114,9 @@ header.top { position: sticky; top: 0; z-index: 5; background: var(--bg); paddin
 /* sheets */
 .modal { position: fixed; inset: 0; z-index: 20; background: rgba(0, 0, 0, .55); display: flex; align-items: flex-end; justify-content: center; }
 .sheet { width: 100%; max-width: 560px; max-height: 92vh; overflow-y: auto; background: var(--bg2); border-radius: 20px 20px 0 0; padding: 16px 16px calc(20px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 12px; }
+/* A tall sheet scrolls instead of squeezing its parts: without this, a long button label ("Yes, create the listing
+   for samsunggalaxy.ton") spilled out of its button on phones (owner's test sale, 20 Dec 2026). */
+.sheet > * { flex-shrink: 0; }
 .grab { width: 40px; height: 4px; border-radius: 2px; background: #4a5868; align-self: center; }
 
 /* picker */
