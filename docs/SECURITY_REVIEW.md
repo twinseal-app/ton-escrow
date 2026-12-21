@@ -29,7 +29,11 @@ of a weakness until it is fixed. Twinseal's contracts have **not** had a profess
     the per-IP limit on the twinseal.app zone.
   - Moving the website's visit and check numbers to its own database can't add the same rows twice (a marker is
     written in the same batch), and a failed move no longer skips the owner's daily report.
-  - A reported chat's older readable messages are not moved into locked chat until the report is handled.
+  - A reported chat's older readable messages are not moved into locked chat until the report is handled (checked
+    again inside the same database transaction, so a report filed during the move also counts).
+  - The chat server no longer treats a listing that never went live as its lister holding the item (an item sent
+    into such a listing by mistake can't make the lister look like its seller in chat).
+  - The rescue page reads up to 500 of the item's transactions, so junk transfers can't hide the real sender.
   - The mainnet app build refuses any branch except `main`; the older-registry keeper sweep no longer runs after
     a manual cancel.
   - Wording: "Admins can't take a trade's GRAM or item" with the one rescue exception; the locked-chat headline
@@ -39,7 +43,8 @@ of a weakness until it is fixed. Twinseal's contracts have **not** had a profess
   item is confirmed delivered (owner-only, recoverable); someone holding both the key-check publisher's key and
   control of the chat server could hide a device removal from the daily key check; whoever controls the chat
   worker can read the website's visitor-code salt for days still stored (the same as before the split); the old
-  app address `twinseal.pages.dev` stays an allowed chat origin until 20 Jan 2027. Tests:
+  app address `twinseal.pages.dev` stays an allowed chat origin until 20 Jan 2027; older Cloudflare deployment
+  addresses keep the code they were built with (the owner can delete old deployments). Tests:
   `tests/RescueProof.spec.ts`, `tests/SiteCounter.spec.ts`, `tests/SiteVisits.spec.ts`, `tests/E2eeSession.spec.ts`,
   `tests/AppReview12.spec.ts`.
 

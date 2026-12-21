@@ -131,7 +131,7 @@ export function RescueSection({ act, canAct }: { act: (m: TxMessage) => void; ca
                 <div>Proven previous owner (the wallet that sent this item into the trade): {res.sentBy instanceof Address
                     ? <code className="addr">{res.sentBy.toString()}</code>
                     : res.sentBy === 'unknown' ? <span className="warnc">couldn't read the item's transfers just now</span>
-                    : <span className="warnc">no transfer into this trade found in the item's last 100 transactions</span>}</div>
+                    : <span className="warnc">no transfer into this trade found in the item's last 500 transactions</span>}</div>
                 {!res.rec ? <div className="warnc">This page can't prepare a rescue for a trade on the older contract version. Nothing can be sent from this page for it.</div>
                     : refusal ? <div className="warnc">The trade would refuse a rescue: {refusal}</div>
                     : <div className="note">The trade would accept a rescue of this item.</div>}

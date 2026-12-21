@@ -1089,6 +1089,21 @@ describe('old messages from before end-to-end encryption (item 64)', () => {
         expect(rows.every((r) => r.iv === 'moved' && r.ciphertext === '')).toBe(true);
     });
 
+    it('a report filed while a chat is being moved still stops the wipe (8-AI whole-picture pass, 22 Dec 2026)', async () => {
+        await plainChat();
+        await alice.addDevice('A phone');
+        env.LEGACY_CONVERT_AFTER = String(now() - 1);
+        const realBatch = env.DB.batch.bind(env.DB);
+        env.DB.batch = async (stmts: any) => {   // the report lands between the read and the final batch
+            db.prepare("INSERT INTO reports (id, chat_id, reporter, reason, created_at) VALUES ('r-late', ?, 'x', 'late', ?)").run(chatId, now());
+            return realBatch(stmts);
+        };
+        try { await convertLegacy(env, now()); } finally { env.DB.batch = realBatch; }
+        const rows = db.prepare('SELECT iv, ciphertext FROM messages').all() as any[];
+        expect(rows.every((r) => r.iv !== 'moved' && r.ciphertext !== '')).toBe(true);
+        expect(db.prepare('SELECT COUNT(*) AS n FROM legacy_sections').get()).toEqual({ n: 0 });
+    });
+
     it('once MSG_KEY is gone (LEGACY_DONE), the server never decrypts anything', async () => {
         await plainChat();
         env.LEGACY_DONE = '1';

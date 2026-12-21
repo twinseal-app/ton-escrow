@@ -21,6 +21,7 @@
 // <name>.twinseal-home.pages.dev address (each deployment's own address, and branch copies) is sent there with a
 // permanent redirect. So the per-IP limit on /check (a Cloudflare rule on the twinseal.app zone) can't be dodged
 // through a pages.dev address (8-AI review, 21 Dec 2026: before, deployment addresses were served as they are).
+// Deployments made before this keep their own older copy of this file (the owner can delete old deployments).
 const SITE_HOST = 'twinseal.app';
 const OLD_HOSTS = new Set(['www.twinseal.app', 'twinseal-home.pages.dev']);
 const OLD_SUFFIX = '.twinseal-home.pages.dev';
