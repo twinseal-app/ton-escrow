@@ -285,7 +285,7 @@ describe('website database moved apart from the chat database', () => {
             { day: '2026-12-10', views: 4, bots: 1, visitors: 3 },
             { day: '2026-12-11', views: 1, bots: 0, visitors: null },
         ]);
-        expect(rowsOf(site, "SELECT key, value FROM meta ORDER BY key")).toEqual([
+        expect(rowsOf(site, "SELECT key, value FROM meta WHERE key NOT LIKE 'moved:%' ORDER BY key")).toEqual([
             { key: 'checks:2026-12-10', value: '7' }, { key: 'checks:2026-12-11', value: '2' }, { key: 'checks:total', value: '122' },
         ]);
         // the chat database keeps only today's rows (moved tomorrow) and its own keys
@@ -301,10 +301,44 @@ describe('website database moved apart from the chat database', () => {
         expect(rowsOf(site, "SELECT value FROM meta WHERE key = 'checks:2026-12-11'")).toEqual([{ value: '5' }]);
     });
 
+    it('never adds the same rows twice when the chat database\'s delete fails or two runs overlap (8-AI review, 21 Dec 2026)', async () => {
+        await seed();
+        db.exec("INSERT INTO meta (key, value) VALUES ('checks:total', '120'), ('checks:2026-12-10', '7')");
+        const site = siteDb();
+        const { __t } = loadWorker();
+        await __t.countVisit(req(PHONE, '10.9.9.9'), { VISITS: d1(site) }, T);
+        const t = S('2026-12-11T05:00:00Z');
+        // the chat database's delete fails after the website database was written
+        const broken = d1(db);
+        const realBatch = broken.batch;
+        let calls = 0;
+        const marks = () => Number(rowsOf(site, "SELECT COUNT(*) c FROM meta WHERE key LIKE 'moved:%'")[0].c);
+        broken.batch = (stmts: any) => {
+            // only the final delete batch fails: by then the website database has the moved rows
+            if (marks() > 0) { calls++; return Promise.reject(new Error('D1 down')); }
+            return realBatch(stmts);
+        };
+        await expect(visitsMove(broken, d1(site), t)).rejects.toThrow('D1 down');
+        expect(calls).toBe(1);
+        const once = rowsOf(site, "SELECT day, views, bots, visitors FROM visit_days WHERE day = '2026-12-10'");
+        const totalOnce = rowsOf(site, "SELECT value FROM meta WHERE key = 'checks:total'");
+        // the next run finds the same rows still in the chat database: they are skipped, then deleted
+        await visitsMove(d1(db), d1(site), t);
+        expect(rowsOf(site, "SELECT day, views, bots, visitors FROM visit_days WHERE day = '2026-12-10'")).toEqual(once);
+        expect(rowsOf(site, "SELECT value FROM meta WHERE key = 'checks:total'")).toEqual(totalOnce);
+        expect(totalOnce).toEqual([{ value: '120' }]);
+        expect(all("SELECT day FROM visit_days WHERE day < '2026-12-11'")).toEqual([]);   // today's row stays until tomorrow
+        // two runs at once add once
+        db.exec("INSERT INTO visit_days (day, views, bots, visitors) VALUES ('2026-12-09', 5, 0, 2)");
+        const chat = d1(db), web = d1(site);   // one wrapper per database, like one D1 binding: batches queue up
+        await Promise.all([visitsMove(chat, web, t), visitsMove(chat, web, t)]);
+        expect(rowsOf(site, "SELECT views FROM visit_days WHERE day = '2026-12-09'")).toEqual([{ views: 5 }]);
+    });
+
     it('the chat server reads the owner\'s numbers from SITE_DB when it is bound', () => {
         const s = readFileSync(__dirname + '/../chat-server/src/server.ts', 'utf8');
         expect(s).toContain('visitsNow(env.SITE_DB ?? env.DB, now())');
-        expect(s).toContain('visitsMove(env.DB, env.SITE_DB, now()).then(() => visitsDaily(env.SITE_DB ?? env.DB,');
+        expect(s).toContain("visitsMove(env.DB, env.SITE_DB, now()).catch((e) => { console.log('website visits move failed', redact(e?.message)); return 0; }).then(() => visitsDaily(env.SITE_DB ?? env.DB,");
         expect(readFileSync(__dirname + '/../chat-server/scripts/deploy.mjs', 'utf8')).toContain("'--file=site-schema.sql'");
     });
 });

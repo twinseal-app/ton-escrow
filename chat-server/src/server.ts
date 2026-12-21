@@ -1408,7 +1408,7 @@ export function createServer(makeReads: (env: Env, hooks?: ReadHooks) => ChainRe
                 // Daily key check (item 62): today's root; the GitHub publisher job posts it on TON.
                 ctx.waitUntil(makeDailyRoot(env, now()).then((r) => console.log('key root', r ? r.n : 'not due')).catch((e) => console.log('key root failed', redact(e?.message))));
                 // Private website visitor count (item 50): sum up yesterday and send the owner one line.
-                ctx.waitUntil(visitsMove(env.DB, env.SITE_DB, now()).then(() => visitsDaily(env.SITE_DB ?? env.DB, now(), env.BOT_TOKEN ? ownerId(env.REPORTS_TO) : null, async (chatId, text) =>
+                ctx.waitUntil(visitsMove(env.DB, env.SITE_DB, now()).catch((e) => { console.log('website visits move failed', redact(e?.message)); return 0; }).then(() => visitsDaily(env.SITE_DB ?? env.DB, now(), env.BOT_TOKEN ? ownerId(env.REPORTS_TO) : null, async (chatId, text) =>
                     (await tgCall(env, 'sendMessage', { chat_id: chatId, text, disable_web_page_preview: true })).status === 200))
                     .then((sent) => console.log('website visits', sent ? 'sent' : 'not sent'))
                     .catch((e) => console.log('website visits failed', redact(e?.message))));

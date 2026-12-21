@@ -153,11 +153,23 @@ describe('own domain twinseal.app (item 8)', () => {
         expect(statsCalls).toBe(0);
     });
 
-    it('serves the site normally on twinseal.app and on preview copies', async () => {
-        for (const u of ['https://twinseal.app/', 'https://claude-test.twinseal-home.pages.dev/']) {
+    it('serves the site normally on twinseal.app only', async () => {
+        const res = await at('https://twinseal.app/');
+        expect(res.status).toBe(200);
+        expect(await res.text()).toContain('Twinseal');
+    });
+
+    it('also sends every <name>.twinseal-home.pages.dev address (deployment and branch copies) to twinseal.app, so /check can\'t dodge the per-IP limit (8-AI review, 21 Dec 2026)', async () => {
+        statsCalls = 0;
+        for (const u of ['https://3f9a1c2b.twinseal-home.pages.dev/check?d=foundation.ton', 'https://claude-test.twinseal-home.pages.dev/check?d=foundation.ton', 'https://A1B2C3D4.TWINSEAL-HOME.pages.dev/check?d=foundation.ton']) {
             const res = await at(u);
-            expect(res.status).toBe(200);
-            expect(await res.text()).toContain('Twinseal');
+            expect(res.status).toBe(301);
+            expect(res.headers.get('Location')).toBe('https://twinseal.app/check?d=foundation.ton');
+        }
+        expect(statsCalls).toBe(0);
+        // look-alike hosts are not treated as ours
+        for (const u of ['https://eviltwinseal-home.pages.dev/', 'https://twinseal-home.pages.dev.evil.com/']) {
+            expect((await at(u)).status).toBe(200);
         }
     });
 });

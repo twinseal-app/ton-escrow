@@ -70,13 +70,30 @@ export async function visitsMove(db: D1, site: D1 | undefined, t: number): Promi
     const checksRows = (await db.prepare("SELECT key, value FROM meta WHERE (key LIKE 'checks:____-__-__' AND key < 'checks:' || ?1) OR key = 'checks:total'").bind(today).all<{ key: string; value: string }>()).results;
     if (!days.length && !checksRows.length) return 0;
     const add = (v: unknown) => { const x = Number(v ?? 0); return Number.isSafeInteger(x) && x >= 0 ? x : 0; };
+    // Idempotent (8-AI review, 21 Dec 2026): the two databases can't share one transaction, so if the chat
+    // database's delete below fails, or two runs overlap, the same rows would be added twice. Each moved row
+    // leaves a marker in the website's meta (its key and value), written in the SAME batch (one transaction)
+    // as the addition, and a row whose marker exists is skipped.
+    const mark = (k: string, v: string) => `moved:${k}=${v}`;
     await site.batch([
-        ...days.map((d) => site.prepare(
-            'INSERT INTO visit_days (day, views, bots, visitors) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(day) DO UPDATE SET views = views + ?2, bots = bots + ?3, visitors = COALESCE(visitors, 0) + ?4',
-        ).bind(d.day, add(d.views), add(d.bots), add(d.visitors))),
-        ...checksRows.map((r) => site.prepare(
-            "INSERT INTO meta (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = CAST(CAST(value AS INTEGER) + ?2 AS TEXT)",
-        ).bind(r.key, String(add(r.value)))),
+        ...days.flatMap((d) => {
+            const m = mark('visit:' + d.day, `${add(d.views)},${add(d.bots)},${add(d.visitors)}`);
+            return [
+                site.prepare(
+                    'INSERT INTO visit_days (day, views, bots, visitors) SELECT ?1, ?2, ?3, ?4 WHERE NOT EXISTS (SELECT 1 FROM meta WHERE key = ?5) ON CONFLICT(day) DO UPDATE SET views = views + excluded.views, bots = bots + excluded.bots, visitors = COALESCE(visitors, 0) + excluded.visitors',
+                ).bind(d.day, add(d.views), add(d.bots), add(d.visitors), m),
+                site.prepare("INSERT OR IGNORE INTO meta (key, value) VALUES (?1, '1')").bind(m),
+            ];
+        }),
+        ...checksRows.flatMap((r) => {
+            const m = mark(r.key, String(add(r.value)));
+            return [
+                site.prepare(
+                    "INSERT INTO meta (key, value) SELECT ?1, ?2 WHERE NOT EXISTS (SELECT 1 FROM meta WHERE key = ?3) ON CONFLICT(key) DO UPDATE SET value = CAST(CAST(value AS INTEGER) + CAST(excluded.value AS INTEGER) AS TEXT)",
+                ).bind(r.key, String(add(r.value)), m),
+                site.prepare("INSERT OR IGNORE INTO meta (key, value) VALUES (?1, '1')").bind(m),
+            ];
+        }),
     ]);
     await db.batch([
         db.prepare('DELETE FROM visit_days WHERE day < ?1').bind(today),
