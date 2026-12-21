@@ -147,7 +147,7 @@ export function RescueSection({ act, canAct }: { act: (m: TxMessage) => void; ca
                     <div className="muted small">Same address as wallets often show it: <code className="addr">{plain}</code></div>
                     {sameAsSender ? <div className="note small">This is the wallet that sent the item into the trade.</div>
                         : <div className="warnc small">This is NOT the wallet that sent the item into the trade{res.sentBy instanceof Address ? '' : ' (that wallet could not be found)'}.
-                            <label className="row"><input type="checkbox" checked={elsewhere} disabled={busy} onChange={(e) => setElsewhere(e.target.checked)} /> The proof shows the item belongs to this address anyway</label></div>}
+                            <label className="row small" style={{ justifyContent: 'flex-start' }}><input type="checkbox" style={{ width: 'auto' }} checked={elsewhere} disabled={busy} onChange={(e) => setElsewhere(e.target.checked)} />The proof shows the item belongs to this address anyway</label></div>}
                     <div className="muted small">To confirm, type characters 5 to 10 and the last 6 characters of that address, copied from the proof:</div>
                     <input placeholder="Characters 5 to 10" maxLength={6} value={middle} disabled={busy} onChange={(e) => setMiddle(e.target.value)} />
                     <input placeholder="Last 6 characters" maxLength={6} value={confirm} disabled={busy} onChange={(e) => setConfirm(e.target.value)} />
