@@ -2,7 +2,7 @@
 // asks for characters 5-10 as well as the last 6 (8-AI review of the changes since 16 Dec, 21 Dec 2026).
 import { readFileSync } from 'fs';
 import { Address, beginCell } from '@ton/core';
-import { itemSenderFromTxs, ItemTx } from '../app/src/itemSender';
+import { findItemSender, itemSenderFromTxs, ItemTx, PagedTx } from '../app/src/itemSender';
 
 const a = (n: number) => new Address(0, Buffer.alloc(32, n));
 const trade = a(7), seller = a(1), other = a(2);
@@ -22,6 +22,27 @@ describe('rescue page: proven previous owner', () => {
             { inMessage: { info: { type: 'external-in' }, body: transfer(trade) }, description: ok }];
         expect(itemSenderFromTxs(txs, trade)).toBeNull();
         expect(itemSenderFromTxs([...txs, tx(seller)], trade)?.equals(seller)).toBe(true);
+    });
+    it('pages through up to 500 transactions and never misses one at a page boundary, whether the node repeats the start or not', async () => {
+        // 250 junk transactions, newest first, then the real transfer (index 250); lt counts down
+        const txs: PagedTx[] = Array.from({ length: 260 }, (_, i) => ({
+            ...(i === 250 ? tx(seller) : tx(other, transfer(a(9)))), lt: BigInt(1000 - i), hash: () => Buffer.alloc(32, i % 256),
+        }));
+        for (const inclusive of [false, true]) {
+            const page = async ({ limit, lt }: { limit: number; lt?: string }) => {
+                const start = lt === undefined ? 0 : txs.findIndex((t) => t.lt.toString() === lt) + (inclusive ? 0 : 1);
+                return txs.slice(start, start + limit);
+            };
+            expect((await findItemSender(page, trade))?.equals(seller)).toBe(true);
+            expect(await findItemSender(page, trade, 2)).toBeNull();   // only 200 read: not found, never a wrong one
+        }
+        // the transfer exactly on the first transaction of page 2
+        const edge: PagedTx[] = txs.slice(150);   // now the real transfer is index 100
+        const page = async ({ limit, lt }: { limit: number; lt?: string }) => {
+            const start = lt === undefined ? 0 : edge.findIndex((t) => t.lt.toString() === lt) + 1;
+            return edge.slice(start, start + limit);
+        };
+        expect((await findItemSender(page, trade))?.equals(seller)).toBe(true);
     });
     it('the page shows it, needs a separate tick to send anywhere else, and checks it again before preparing', () => {
         const rs = readFileSync('app/src/ui/Rescue.tsx', 'utf8');
