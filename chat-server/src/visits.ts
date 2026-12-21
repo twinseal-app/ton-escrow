@@ -73,7 +73,9 @@ export async function visitsMove(db: D1, site: D1 | undefined, t: number): Promi
     // Idempotent (8-AI review, 21 Dec 2026): the two databases can't share one transaction, so if the chat
     // database's delete below fails, or two runs overlap, the same rows would be added twice. Each moved row
     // leaves a marker in the website's meta (its key and value), written in the SAME batch (one transaction)
-    // as the addition, and a row whose marker exists is skipped.
+    // as the addition, and a row whose marker exists is skipped. The marker holds the value too: since the
+    // switch nothing writes finished days or checks:* in the chat database, so a moved row never changes; a
+    // different later row for the same key is still moved rather than silently dropped.
     const mark = (k: string, v: string) => `moved:${k}=${v}`;
     await site.batch([
         ...days.flatMap((d) => {

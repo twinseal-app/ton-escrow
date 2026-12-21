@@ -1072,6 +1072,23 @@ describe('old messages from before end-to-end encryption (item 64)', () => {
         expect(rows.every((r) => r.iv === 'moved' && r.ciphertext === '')).toBe(true);
     });
 
+    it('a reported chat keeps its readable copy until the report is handled, then moves (8-AI review, 21 Dec 2026)', async () => {
+        await plainChat();
+        await alice.addDevice('A phone');
+        expect((await call(bob.tg, 'POST', `/api/chats/${chatId}/report`, { reason: 'scam' })).status).toBe(200);
+        env.LEGACY_CONVERT_AFTER = String(now() - 1);
+        expect(await convertLegacy(env, now())).toBe(0);
+        let rows = db.prepare('SELECT iv, ciphertext FROM messages').all() as any[];
+        expect(rows.length).toBe(3);
+        expect(rows.every((r) => r.iv !== 'moved' && r.ciphertext !== '')).toBe(true); // the owner can still read it
+        const health = await (await server.fetch(new Request('https://chat.example/health'), env)).json() as any;
+        expect(health.legacyChatsLeft).toBe(1);              // so LEGACY_DONE must still wait
+        db.prepare('DELETE FROM reports').run();             // report handled
+        expect(await convertLegacy(env, now())).toBe(1);
+        rows = db.prepare('SELECT iv, ciphertext FROM messages').all() as any[];
+        expect(rows.every((r) => r.iv === 'moved' && r.ciphertext === '')).toBe(true);
+    });
+
     it('once MSG_KEY is gone (LEGACY_DONE), the server never decrypts anything', async () => {
         await plainChat();
         env.LEGACY_DONE = '1';

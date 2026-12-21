@@ -22,7 +22,7 @@ These are the only official ones. Anything else using the name is not ours.
 | Smart contracts (registry, sale, offer, private deal) | `contracts/` (Tact 1.6.13) | Live on mainnet since Dec 5, 2026 |
 | Owner of the registry | 2-of-3 multisig `EQBDG1V9-vl19kRoapjwidMqgxMt7Bqm18tEMpjDVzjdfqhr` | Done |
 | Fee wallet | Separate wallet `UQA9glRQICLj3BXhg82VIPIs2GoKqXbPTeyNIu3C_DQi84MW` | Done |
-| Tests | `tests/` | **902 tests pass** (`npm test`) |
+| Tests | `tests/` | **910 tests pass** (`npm test`) |
 | Security review | `docs/SECURITY_REVIEW.md` | 7 review rounds and a mainnet smoke test. Internal, **not a professional audit** |
 | Mini App | `app/` | Live at https://app.twinseal.app (Cloudflare Pages) |
 | Keeper bot (auto-refunds expired deals and offers) | `scripts/keeper.ts` | Built; running it on mainnet is an open owner task |
@@ -61,7 +61,7 @@ can never change; buying one is turned off when its yearly renewal is less than 
 
 ## How the security was checked
 
-- **901 automated tests**: for the contracts, unit, attack, recovery, exploit-history and race-ordering tests, plus a
+- **910 automated tests**: for the contracts, unit, attack, recovery, exploit-history and race-ordering tests, plus a
   test that runs Telegram's real username contract (copied from mainnet) against the listing contract; the rest
   cover the deal chat server, alerts and app logic.
 - **3 invariant fuzzers** (sale, offer, private deal) throw random honest, mistaken and hostile actions at each
@@ -69,8 +69,11 @@ can never change; buying one is turned off when its yearly renewal is less than 
   security review ran 300 per type (900 in total); `npm run fuzz` runs 1,000 per type.
 - **Free scanners** (Misti, TSA) on every contract change: no real security findings.
 - **Seven review rounds**, the last by five AI systems (Claude, ChatGPT, Gemini, Grok, DeepSeek) that all
-  agreed on the final code. Every High and Medium finding is fixed.
-- **Deal chat server**: a separate five-AI review (30 findings, all fixed with tests) and eight free scanners
+  agreed on the final code. Every High and Medium finding is fixed. Since then all code (contracts, app, chat
+  server, website, helper bot, GitHub jobs) was read line by line by eight AI systems (adding Perplexity, Mistral
+  and Meta AI) until all agreed: the whole-system review (16 Dec 2026) and a review of every change after it (22 Dec 2026).
+- **Deal chat server**: a separate five-AI review (30 findings, all fixed with tests), later read again line by
+  line by eight AIs in the reviews above, and eight free scanners
   (CodeQL, Semgrep and more) on every change. Day-by-day log: "Security updates" in `docs/SECURITY_REVIEW.md`.
 - **Locked (end-to-end encrypted) deal chat**: tested on real phones and computers with two wallet apps, then read
   line by line by eight AIs until all agreed. Not independently audited yet. Design: `docs/E2EE_CHAT_DESIGN.md`.
@@ -87,7 +90,7 @@ Found a security bug? Report it privately: see [docs/BUG_BOUNTY.md](docs/BUG_BOU
 ```bash
 npm install
 npm run build      # compiles the contracts into build/
-npm test           # 902 tests, including 120 fuzz sequences per trade type
+npm test           # 910 tests, including 120 fuzz sequences per trade type
 npm run fuzz       # longer fuzzing: 1,000 sequences per trade type
 ```
 

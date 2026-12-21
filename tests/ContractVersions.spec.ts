@@ -170,7 +170,7 @@ describe('item 78 review: pull-back and rescue in the app', () => {
         expect(rs).toContain('const again = await readNow(res.addr, res.own ? null : res.nft);');
         expect(rs).toContain('if (n !== seq.current) return;');
         // Either form of the address (as wallets and Tonviewer show it), exactly 6 characters.
-        expect(rs).toContain("const confirmed = !!full && typed.length === 6 && (typed === full.slice(-6) || typed === plain.slice(-6));");
+        expect(rs).toContain("const confirmed = !!full && typed.length === 6 && (typed === full.slice(-6) || typed === plain.slice(-6))");
         // The destination is checked again against the fresh read and against what it is on chain.
         expect(rs).toContain('const bad = rescueTargetRefusal(again.st.s.registry, again.addr, again.nft, toA) ?? await destinationContractRefusal(toA);');
         // Nothing the order is built from can be edited while it is being prepared.
@@ -179,7 +179,7 @@ describe('item 78 review: pull-back and rescue in the app', () => {
         expect(ch).toContain("return knownContractRefusal(to, false, retired, hash, hash ? await knownCodes() : {});");
         expect(ch).toContain("if (registryVersion(to) !== null || retired.some((r) => r.equals(to))) return knownContractRefusal(to, true, retired, null, {});");
         // Checked as soon as it is typed too, and the same order is not offered twice by accident (round 2).
-        expect(rs).toContain('const ready = !!res && !!res.rec && !refusal && !!toA && !target && destDone && !destBad && confirmed;');
+        expect(rs).toContain('const ready = !!res && !!res.rec && !refusal && !!toA && !target && destDone && !destBad && confirmed && destinationOk;');
         expect(rs).toContain('const destDone = !!dest && dest.to === full;');
         expect(rs).toContain("destinationContractRefusal(Address.parse(full)).then((bad) => { if (live) setDest({ to: full, bad }); }");
         expect(rs).toContain("() => { if (live) setDest({ to: full, bad: null }); }); // unknown: prepare checks again, fail-closed");

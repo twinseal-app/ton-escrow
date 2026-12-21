@@ -222,7 +222,10 @@ async function convertChat(env: Env, id: string, t: number): Promise<boolean> {
 export async function convertLegacy(env: Env, t: number, limit = 20): Promise<number> {
     const after = legacyAfter(env);
     if (!e2eeOn(env) || env.LEGACY_DONE === '1' || after === null || t < after) return 0;
-    const { results } = await env.DB.prepare(`SELECT DISTINCT chat_id FROM messages WHERE ${PLAIN} LIMIT ?`).bind(limit).all<{ chat_id: string }>();
+    // A reported chat is kept as it is until the report is handled (the Terms promise this, and the owner reads
+    // the reported messages from the server's copy): it is moved only once its report row is gone (8-AI review,
+    // 21 Dec 2026). It still counts in legacyChatsLeft, so LEGACY_DONE waits for it.
+    const { results } = await env.DB.prepare(`SELECT DISTINCT chat_id FROM messages WHERE ${PLAIN} AND chat_id NOT IN (SELECT chat_id FROM reports) LIMIT ?`).bind(limit).all<{ chat_id: string }>();
     let done = 0;
     for (const { chat_id: id } of results) {
         // One chat that fails must not stop the others (whole-system review, 13 Dec 2026): it stays as it is

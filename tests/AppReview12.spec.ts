@@ -45,10 +45,16 @@ describe('part 12: "Nothing was sent" only when the wallet really refused', () =
 });
 
 describe('part 12: test copies never send trades', () => {
-    it('preview builds set VITE_TEST_COPY and the live build clears it', () => {
+    it('the mainnet build refuses any branch but main, and the live build clears VITE_TEST_COPY (8-AI review, 21 Dec 2026)', () => {
         const b = src('app/scripts/build-mainnet.mjs');
-        expect(b).toMatch(/branch !== 'main'\) \{[\s\S]*?env\.VITE_TEST_COPY = '1';/);
+        expect(b).not.toContain("env.VITE_TEST_COPY = '1'");
+        expect(b).not.toContain('E2EE_TESTERS');
         expect(b).toContain("env.VITE_TEST_COPY = ''; // the live app");
+        // a preview build of any other branch stops before anything is built
+        const r = require('child_process').spawnSync(process.execPath, [__dirname + '/../app/scripts/build-mainnet.mjs'], { env: { ...process.env, CF_PAGES_BRANCH: 'some-branch' }, encoding: 'utf8' });
+        expect(r.status).not.toBe(0);
+        expect(r.stderr).toContain('Refusing to build branch "some-branch"');
+        expect(r.stdout).not.toContain('Mainnet build:');
         expect(b).toContain("if (env.VITE_CHAT_API && !/^https:\\/\\/[^/\\s]+/.test(env.VITE_CHAT_API)) throw new Error(");
     });
     it('every trade send stops first in a test copy, and the app says so', () => {

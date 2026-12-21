@@ -14,6 +14,7 @@ import { storeStateInit } from '@ton/core';
 import { Sale, SaleState, storeBuy, storeCancelSale, storeChangePrice, storeNftTransfer, storeRetryDelivery } from './contracts/Marketplace_Sale';
 import { Offer, OfferState, storeCloseOffer } from './contracts/Marketplace_Offer';
 import { Deal, DealState, storeDealCommit, storeDealPay, storeDealClose } from './contracts/Marketplace_Deal';
+import { ItemTx, itemSenderFromTxs } from './itemSender';
 import { CodeInfo, Kind, codeTable, knownContractRefusal, rescueTargetRefusal, tradeAddress, v1Code } from './contractVersions';
 export { rescueTargetRefusal } from './contractVersions';
 
@@ -192,6 +193,12 @@ export function txRescueStray(registry: Address, trade: Address, nft: Address, t
     if (refused) throw new Error(refused);
     const body = beginCell().store(storeRescueStrayVia({ $$type: 'RescueStrayVia', target: trade, queryId: qid(), nft, to })).endCell();
     return { address: registry.toString(), amount: toNano('0.15').toString(), payload: b64(body), summary: `RESCUE: send the item ${nft.toString()} held in trade ${trade.toString()} to ${to.toString()}` };
+}
+
+/** Reads the item's recent transactions (up to 100) for itemSenderFromTxs. A failed read throws. */
+export async function itemSender(nft: Address, trade: Address): Promise<Address | null> {
+    const txs = await client.getTransactions(nft, { limit: 100, archival: true }).catch(() => client.getTransactions(nft, { limit: 100 }));
+    return itemSenderFromTxs(txs as unknown as ItemTx[], trade);
 }
 
 const RETIRED_ADDRS: Address[] = RETIRED_REGISTRIES.map((a) => Address.parse(a));

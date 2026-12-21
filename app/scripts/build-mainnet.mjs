@@ -31,32 +31,22 @@ const env = {
     VITE_BOT_USERNAME: process.env.VITE_BOT_USERNAME || 'TwinsealBot',
     VITE_KNOWN_COLLECTIONS: '', // mainnet: only the list built into config.ts
 };
-// Item 66 (owner's locked-chat phone test): Cloudflare preview builds (any branch except main) are a test
-// copy with locked chat switched on. The chat server still answers locked-chat calls only for the Telegram
-// accounts in its E2EE_TESTERS secret. The live app (branch main) is never changed by this.
-// Cloudflare keeps separate variables for preview builds: VITE_TONCENTER_KEY must also be set under
-// Settings > Preview, or the test copy reads toncenter at the slow keyless speed (item 66, 13 Dec 2026).
+// Only the live branch is ever built (8-AI review, 21 Dec 2026). The locked-chat test copy (item 66) is gone and
+// preview builds are switched off (item 73, 19 Dec 2026); if a preview build is ever switched on again, any
+// pushed branch would otherwise become a public copy of the mainnet app, so such a build stops here.
 const branch = process.env.CF_PAGES_BRANCH || '';
 if (branch && branch !== 'main') {
-    env.VITE_E2EE = '1';
-    // A test copy never sends trades (8-AI review, part 12): any branch can be pushed, and its preview
-    // runs against the mainnet registry.
-    env.VITE_TEST_COPY = '1';
-    env.VITE_CHAT_API = process.env.VITE_CHAT_API || 'https://twinseal-chat.dwu-gamess.workers.dev';
-    // Device removals (item 61) pay 0.01 GRAM to this address; the owner chose the fee wallet (13 Dec 2026).
-    env.VITE_E2EE_REVOKE = process.env.VITE_E2EE_REVOKE || cfg.feeWallet;
-    console.log(`Preview build of ${branch}: locked chat test copy (VITE_E2EE=1, trades off)`);
-} else {
-    env.VITE_TEST_COPY = ''; // the live app: never a test copy, whatever the host sets
-    // config/locked-chat.json decides, so a dashboard variable can neither switch it on nor point it elsewhere.
-    env.VITE_E2EE = locked.on === true ? '1' : '';
-    env.VITE_E2EE_REVOKE = locked.on === true ? String(locked.revoke || '') : '';
-    env.VITE_E2EE_ROOT = locked.on === true ? String(locked.publisher || '') : '';
-    if (env.VITE_E2EE === '1') {
-        // Whole-picture review W-6: the live app never runs locked chat with a safety check silently skipped.
-        if (!env.VITE_E2EE_REVOKE || !env.VITE_E2EE_ROOT) throw new Error('Locked chat is on in config/locked-chat.json but its revoke or publisher address is empty: the live app is not built (the last good version stays live).');
-        console.log('Live build with VITE_E2EE=1');
-    }
+    throw new Error(`Refusing to build branch "${branch}": only main is built for mainnet (preview builds stay off).`);
+}
+env.VITE_TEST_COPY = ''; // the live app: never a test copy, whatever the host sets
+// config/locked-chat.json decides, so a dashboard variable can neither switch it on nor point it elsewhere.
+env.VITE_E2EE = locked.on === true ? '1' : '';
+env.VITE_E2EE_REVOKE = locked.on === true ? String(locked.revoke || '') : '';
+env.VITE_E2EE_ROOT = locked.on === true ? String(locked.publisher || '') : '';
+if (env.VITE_E2EE === '1') {
+    // Whole-picture review W-6: the live app never runs locked chat with a safety check silently skipped.
+    if (!env.VITE_E2EE_REVOKE || !env.VITE_E2EE_ROOT) throw new Error('Locked chat is on in config/locked-chat.json but its revoke or publisher address is empty: the live app is not built (the last good version stays live).');
+    console.log('Live build with VITE_E2EE=1');
 }
 // Fail closed (Meta AI, part 12 debate): the chat server must be reached over https.
 if (env.VITE_CHAT_API && !/^https:\/\/[^/\s]+/.test(env.VITE_CHAT_API)) throw new Error('VITE_CHAT_API must be an https:// address.');

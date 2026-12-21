@@ -72,7 +72,8 @@ describe('public words when locked chat is on', () => {
     const app = read('app/src/App.tsx');
     const site = read('site/index.html');
     it('every place that said "not end-to-end encrypted" now depends on the switch', () => {
-        expect(chat).toMatch(/\{E2EE_ON\s*\?\s*point\(3, 'good', 'End-to-end encrypted \(locked chat\)\.'/);
+        // headline says it needs both people (8-AI review, 21 Dec 2026), so it never reads as "this chat is already locked"
+        expect(chat).toMatch(/\{E2EE_ON\s*\?\s*point\(3, 'good', 'Locked chat: end-to-end encrypted once you both turn it on\.'/);
         expect(terms).toContain('{E2EE_ON && <p id="t-locked">');
         expect(app).toContain('{CHAT_API && E2EE_ON && <div className="small muted2">Locked chat');
         expect(site).not.toContain('Chat is not end-to-end encrypted');
