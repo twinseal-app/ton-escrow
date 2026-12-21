@@ -5,10 +5,10 @@ Telegram Mini App. Every trade is its own smart contract that swaps the item and
 transaction, or refunds both sides. Twinseal never holds anyone's item or coins.
 
 - **Bot:** [@TwinsealBot](https://t.me/TwinsealBot)
-- **App:** https://twinseal.pages.dev
-- **Website:** https://twinseal-home.pages.dev
+- **App:** https://app.twinseal.app (the old address twinseal.pages.dev forwards there)
+- **Website:** https://twinseal.app (with a free .ton domain check at [/check](https://twinseal.app/check)). The old address twinseal-home.pages.dev forwards there.
 - **X:** [@TwinsealApp](https://x.com/TwinsealApp)
-- **Mainnet registry:** `EQB6U6IYcHaIbNFuFxgKVf2DTDhl-bEpk9akSyo69K0ni9W3` ([Tonviewer](https://tonviewer.com/EQB6U6IYcHaIbNFuFxgKVf2DTDhl-bEpk9akSyo69K0ni9W3))
+- **Mainnet registry:** `EQDugWPoiq-v9bxWJF_0c-GZlWRBJenA26Tv4iMd8oH5P5u0` ([Tonviewer](https://tonviewer.com/EQDugWPoiq-v9bxWJF_0c-GZlWRBJenA26Tv4iMd8oH5P5u0)), contract version 2 since 20 Dec 2026. The first one, `EQB6U6IYcHaIbNFuFxgKVf2DTDhl-bEpk9akSyo69K0ni9W3`, is paused: its open trades still finish there.
 
 These are the only official ones. Anything else using the name is not ours.
 
@@ -22,9 +22,9 @@ These are the only official ones. Anything else using the name is not ours.
 | Smart contracts (registry, sale, offer, private deal) | `contracts/` (Tact 1.6.13) | Live on mainnet since Dec 5, 2026 |
 | Owner of the registry | 2-of-3 multisig `EQBDG1V9-vl19kRoapjwidMqgxMt7Bqm18tEMpjDVzjdfqhr` | Done |
 | Fee wallet | Separate wallet `UQA9glRQICLj3BXhg82VIPIs2GoKqXbPTeyNIu3C_DQi84MW` | Done |
-| Tests | `tests/` | **286 tests pass** (`npm test`) |
+| Tests | `tests/` | **902 tests pass** (`npm test`) |
 | Security review | `docs/SECURITY_REVIEW.md` | 7 review rounds and a mainnet smoke test. Internal, **not a professional audit** |
-| Mini App | `app/` | Live at https://twinseal.pages.dev (Cloudflare Pages) |
+| Mini App | `app/` | Live at https://app.twinseal.app (Cloudflare Pages) |
 | Keeper bot (auto-refunds expired deals and offers) | `scripts/keeper.ts` | Built; running it on mainnet is an open owner task |
 
 ### Beta limits
@@ -61,7 +61,7 @@ can never change; buying one is turned off when its yearly renewal is less than 
 
 ## How the security was checked
 
-- **286 automated tests**: for the contracts, unit, attack, recovery, exploit-history and race-ordering tests, plus a
+- **901 automated tests**: for the contracts, unit, attack, recovery, exploit-history and race-ordering tests, plus a
   test that runs Telegram's real username contract (copied from mainnet) against the listing contract; the rest
   cover the deal chat server, alerts and app logic.
 - **3 invariant fuzzers** (sale, offer, private deal) throw random honest, mistaken and hostile actions at each
@@ -72,6 +72,8 @@ can never change; buying one is turned off when its yearly renewal is less than 
   agreed on the final code. Every High and Medium finding is fixed.
 - **Deal chat server**: a separate five-AI review (30 findings, all fixed with tests) and eight free scanners
   (CodeQL, Semgrep and more) on every change. Day-by-day log: "Security updates" in `docs/SECURITY_REVIEW.md`.
+- **Locked (end-to-end encrypted) deal chat**: tested on real phones and computers with two wallet apps, then read
+  line by line by eight AIs until all agreed. Not independently audited yet. Design: `docs/E2EE_CHAT_DESIGN.md`.
 
 This is not a professional audit, and agreement among AI reviewers does not prove there are no bugs.
 Start with small amounts.
@@ -85,7 +87,7 @@ Found a security bug? Report it privately: see [docs/BUG_BOUNTY.md](docs/BUG_BOU
 ```bash
 npm install
 npm run build      # compiles the contracts into build/
-npm test           # 286 tests, including 120 fuzz sequences per trade type
+npm test           # 902 tests, including 120 fuzz sequences per trade type
 npm run fuzz       # longer fuzzing: 1,000 sequences per trade type
 ```
 
@@ -133,16 +135,32 @@ Anyone can close an expired trade themselves too, so the keeper is a convenience
 ## Hosting
 
 - **Mainnet:** Cloudflare Pages project `twinseal`, built from `main` with `cd app && npm ci && npm run build:mainnet`
-  into `app/dist`. Every merge to `main` redeploys https://twinseal.pages.dev. Build settings in Cloudflare:
-  `APP_URL`, `NODE_VERSION` and `VITE_TONCENTER_KEY` (a throwaway, rate-limited key: it ends up in the public
+  into `app/dist`. Every merge to `main` redeploys https://app.twinseal.app (custom domain of the
+  project; the address is fixed in `app/scripts/build-mainnet.mjs`). Build settings in Cloudflare: `NODE_VERSION` and `VITE_TONCENTER_KEY` (a throwaway, rate-limited key: it ends up in the public
   page, so never reuse the keeper's key).
 - **Testnet:** GitHub Pages, published by `.github/workflows/deploy-pages.yml` whenever `app/` or the testnet
-  config changes on `main`: https://dwugamess-lab.github.io/ton-escrow/
+  config changes on `main`: https://twinseal-app.github.io/ton-escrow/
 - **Telegram Serverless** (`deploy-app.yml`, manual) is ready for when it leaves its beta waitlist: save
   BotFather → bot → Serverless → CLI Access token as the secret `TGCLOUD_TOKEN`.
 
 Optional repo settings: variable `BOT_USERNAME` (default `TwinsealBot`) for deal links, and secret
 `APP_TONCENTER_KEY` for a faster testnet page.
+
+## License
+
+Twinseal's code is **public but not open source**. It uses the
+[Business Source License 1.1](LICENSE) (BUSL-1.1), the same kind of license Uniswap uses.
+
+- **You may:** read the code, check it for safety, report bugs (see `docs/BUG_BOUNTY.md`), and run it on your
+  own computer or a test network to test, learn or do security research.
+- **You may not, without written permission from Twinseal:** run this code, or a changed copy of it, as a live
+  marketplace, escrow or trading service (for example on mainnet, or with real money or items).
+- **On 15 Dec 2030** this version of the code becomes open source under GPL-2.0-or-later.
+- **Not covered:** third-party packages keep their own licenses, and the Geist fonts in `site/fonts/` are under
+  the SIL Open Font License 1.1.
+- The license does not give any right to the Twinseal name or logo.
+
+The exact legal text is in [`LICENSE`](LICENSE).
 
 ## Working on this repo with Claude Code
 

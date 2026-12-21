@@ -1,32 +1,50 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { RecordStrip, SellerRecord, TradeRecord } from './Record';
 import { Address, toNano } from '@ton/core';
 import { EXPLORER, GAS, HAS_DOMAINS, HAS_GIFTS, knownCollectionKind, knownCollectionName } from '../config';
-import { Verification, checkDomainNow, parsePrice, short, telegramNameKind, ton, txBuy, txCancelSale, txChangePrice, txCreateOffer, verifyItem } from '../chain';
+import { Verification, checkDomainNow, confirmedCollection, isOlderVersion, parsePrice, short, telegramNameKind, ton, txBuy, txCancelSale, txChangePrice, txCreateOffer, verifyItem } from '../chain';
 import { DOMAIN_MIN_DAYS, dayText, isTonDnsCollection } from '../tonDomains';
 import { AlertsButton } from './ListingAlerts';
 import { GiftWalletNote, Item, Monogram, Send, TrustLabel, ago, nameOf } from './common';
 
+
 type Cat = 'all' | 'user' | 'num' | 'gift' | 'dom';
 type Sort = 'new' | 'low' | 'high' | 'name';
 
-/** Verification of each live listing (fails closed: unverified = no Buy button). */
-export function useChecks(sales: Item[]) {
+/** Results that can come from a busy or unreachable network rather than from the item itself:
+ *  these are checked again on the next market refresh (8-AI review, part 16). */
+export const RETRY_LABELS = /^(Could not verify|Could not read fee terms|Collection does not confirm this item)/;
+export const MAX_CHECK_RETRIES = 3;
+
+/** Verification of each live listing (fails closed: unverified = no Buy button). A check that
+ *  failed for a reason that may be the network is tried again on the next refresh (`round`),
+ *  at most MAX_CHECK_RETRIES times per listing, one check per listing at a time. */
+export function useChecks(sales: Item[], round = 0) {
     const [checks, setChecks] = useState<Record<string, Verification>>({});
+    const done = useRef<Record<string, Verification>>({});
+    const tries = useRef<Record<string, number>>({});
+    const running = useRef(new Set<string>());
     useEffect(() => {
         sales.forEach(async (i) => {
             if (i.st.kind !== 'sale') return;
             const k = i.c.address.toString();
-            if (checks[k]?.ok) return;
+            const old = done.current[k];
+            if (running.current.has(k)) return;
+            if (old && (old.ok || !RETRY_LABELS.test(old.label) || (tries.current[k] ?? 0) >= MAX_CHECK_RETRIES)) return;
+            if (old) tries.current[k] = (tries.current[k] ?? 0) + 1;
+            running.current.add(k);
             const c = i.st.s.cfg;
-            const v = await verifyItem({ nft: c.nft, collection: c.collection, feeBps: c.feeBps, royaltyBps: c.royaltyBps, royaltyAddr: c.royaltyAddr });
+            const v = await verifyItem({ nft: c.nft, collection: c.collection, feeBps: c.feeBps, royaltyBps: c.royaltyBps, royaltyAddr: c.royaltyAddr })
+                .catch((): Verification => ({ ok: false, label: 'Could not verify (network error), try again later', collection: null }));
+            running.current.delete(k);
+            done.current[k] = v;
             setChecks((p) => ({ ...p, [k]: v }));
         });
-    }, [sales.map((s) => s.c.address.toString()).join(',')]);
+    }, [sales.map((s) => s.c.address.toString()).join(','), round]);
     return checks;
 }
 
-export function Market({ sales, names, checks, onOpen, updated, refreshing, onRefresh, rec, onRecord, onOfferFor }: { rec: TradeRecord; onRecord: () => void; onOfferFor: (q: string) => void; sales: Item[]; names: Map<string, string>; checks: Record<string, Verification>; onOpen: (i: Item) => void; updated: number; refreshing: boolean; onRefresh: () => void }) {
+export function Market({ sales, names, checks, onOpen, updated, refreshing, onRefresh, rec, onRecord, onOfferFor, stale = false }: { stale?: boolean; rec: TradeRecord; onRecord: () => void; onOfferFor: (q: string) => void; sales: Item[]; names: Map<string, string>; checks: Record<string, Verification>; onOpen: (i: Item) => void; updated: number; refreshing: boolean; onRefresh: () => void }) {
     const [, tick] = useState(0);
     useEffect(() => { const t = setInterval(() => tick((x) => x + 1), 15000); return () => clearInterval(t); }, []);
     const [cat, setCat] = useState<Cat>('all');
@@ -74,11 +92,11 @@ export function Market({ sales, names, checks, onOpen, updated, refreshing, onRe
             {cat === 'gift' && <GiftWalletNote />}
             {cat === 'dom' && <div className="small muted2">.ton domains: buying is turned off when a domain's yearly renewal is less than {DOMAIN_MIN_DAYS} days away. Every sale renews it for a year.</div>}
             <div className="row small muted refreshrow">
-                <span className="grow">{refreshing ? 'Updating…' : updated ? `Updated ${ago(Math.floor(updated / 1000))}` : ''}</span>
+                <span className="grow">{stale ? `From your last visit${updated ? ` (${ago(Math.floor(updated / 1000))})` : ''}${refreshing ? ' · checking for changes…' : ''}` : refreshing ? 'Updating…' : updated ? `Updated ${ago(Math.floor(updated / 1000))}` : ''}</span>
                 <AlertsButton />
                 <button className="link" disabled={refreshing} onClick={onRefresh}>Refresh</button>
             </div>
-            {!shown.length && !q.trim() && <p className="muted">No listings yet. Be the first: tap Sell below.</p>}
+            {!shown.length && !q.trim() && !stale && <p className="muted">No listings yet. Be the first: tap Sell below.</p>}
             {!shown.length && q.trim() && (() => {
                 const kind = telegramNameKind(q);
                 const label = kind?.label ?? q.trim();
@@ -101,7 +119,7 @@ export function Market({ sales, names, checks, onOpen, updated, refreshing, onRe
                 return (
                     <button key={i.c.address.toString()} className="card lcard" onClick={() => onOpen(i)}>
                         <Monogram name={n} picSize={64} nft={s.cfg.nft} />
-                        <span className="grow"><span className="lname">{n}</span><br /><TrustLabel v={checks[i.c.address.toString()]} />{i.c.createdAt ? <span className="small muted"> · {ago(i.c.createdAt)}</span> : null}</span>
+                        <span className="grow"><span className="lname">{n}</span><span className="lsub"><TrustLabel v={checks[i.c.address.toString()]} />{i.c.createdAt ? <span className="small muted"> · {ago(i.c.createdAt)}</span> : null}{isOlderVersion(i.st) ? <span className="small muted"> · older version</span> : null}</span></span>
                         <b>{ton(s.price)} GRAM</b>
                     </button>
                 );
@@ -112,7 +130,7 @@ export function Market({ sales, names, checks, onOpen, updated, refreshing, onRe
 }
 
 /** The item page: everything about one listing, with Buy / Make an offer. */
-export function ItemPage({ item, me, names, v, send, onBack, rec, onMessage }: { rec: TradeRecord; item: Item; me: string; names: Map<string, string>; v: Verification | undefined; send: Send; onBack: () => void; onMessage?: () => void }) {
+export function ItemPage({ item, me, names, v, send, onBack, rec, onMessage, stale = false }: { stale?: boolean; rec: TradeRecord; item: Item; me: string; names: Map<string, string>; v: Verification | undefined; send: Send; onBack: () => void; onMessage?: () => void }) {
     const [offer, setOffer] = useState(false);
     const [newPrice, setNewPrice] = useState('');
     const [err, setErr] = useState('');
@@ -134,14 +152,15 @@ export function ItemPage({ item, me, names, v, send, onBack, rec, onMessage }: {
         if (isDomain) {
             // Re-read the domain right before paying: refuse if its renewal is now too close.
             setChecking(true);
-            const d = await checkDomainNow(s.cfg.nft).finally(() => setChecking(false));
+            const d = await checkDomainNow(s.cfg.nft).catch(() => null).finally(() => setChecking(false));
+            if (!d) return setErr("Couldn't check this domain right now. Nothing was sent. Try again in a moment.");
             if (!d.ok) return setErr(d.reason);
         }
         doBuy();
     };
     const doBuy = () => send({
         ...txBuy(item.c.address, s.price),
-        item: { name: n, collection: v?.ok ? v.label : 'Unverified collection', address: s.cfg.nft.toString() },
+        item: { name: n, collection: v?.ok ? v.label : 'Unverified collection', address: s.cfg.nft.toString(), verified: !!v?.ok },
         action: `Yes, buy ${n}`,
         lines: [['Price', `${ton(s.price)} GRAM`], ['Gas (unused part refunded)', `${GAS.buyExtra} GRAM`],
             ...(isDomain && v?.domainExpiresAt ? [['Yearly renewal', `Renewed for a year when it reaches you (was due ${dayText(v.domainExpiresAt)})`] as [string, string]] : [])],
@@ -170,10 +189,16 @@ export function ItemPage({ item, me, names, v, send, onBack, rec, onMessage }: {
                 {item.c.createdAt ? <div className="trow"><span className="muted">Listed</span><span>{ago(item.c.createdAt)}</span></div> : null}
                 {isDomain && v?.domainExpiresAt ? <div className="trow stackrow"><span className="muted">Yearly renewal</span><span>Due {dayText(v.domainExpiresAt)}. Buying it renews it for another year, and you can change where it points once it is yours.</span></div> : null}
                 <div className="trow stackrow"><span className="muted">How it works</span><span>The item sits in an escrow contract. You pay, it is sent to you in the same step.</span></div>
+                {isOlderVersion(item.st) ? <div className="trow stackrow"><span className="muted">Contract</span><span>Listed on Twinseal's older contract version. Buying works the same way; new listings use the current version.</span></div> : null}
             </div>
             <div><div className="lbl">Item address (full)</div><code className="addr">{s.cfg.nft.toString()}</code></div>
             <a href={`${EXPLORER}/${s.cfg.nft.toString()}`} target="_blank" rel="noreferrer">View on Tonviewer</a>
-            {ended ? (
+            {stale && !ended ? (
+                <div className="stack">
+                    <button className="btn" disabled>Checking the latest price…</button>
+                    <div className="small muted2">This is the listing as it was on your last visit. Twinseal is reading it again from the blockchain; buying turns on in a moment if it is still for sale.</div>
+                </div>
+            ) : ended ? (
                 <div className="card ended"><b>{endText.t}</b><div className="small muted">{endText.d}</div></div>
             ) : mine ? (
                 <div className="stack">
@@ -199,12 +224,22 @@ export function OfferForm({ nft, collection, name, send, initialPrice }: { nft: 
     const [price, setPrice] = useState(initialPrice ?? '');
     const [hours, setHours] = useState('24');
     const [err, setErr] = useState('');
-    const go = () => {
+    const [checking, setChecking] = useState(false);
+    const go = async () => {
         setErr('');
         const p = parsePrice(price); if (typeof p === 'string') return setErr(p);
-        const m = txCreateOffer(nft, collection, p, BigInt(hours));
+        // The collection named here came from the item itself or from the seller's listing: both can lie.
+        // Only a collection that confirms the item is shown as verified, and the offer uses the item's real
+        // collection (security review, 13 Dec 2026). Anything else gets the "unverified" warning and tick box.
+        setChecking(true);
+        let c: { collection: Address | null; name: string | null };
+        try { c = await confirmedCollection(nft); }
+        catch { c = { collection: null, name: null }; }
+        finally { setChecking(false); }
+        if (!c.collection) return setErr("Couldn't read this item from the TON network. Check your connection and try again.");
+        const m = txCreateOffer(nft, c.collection, p, BigInt(hours));
         send({
-            ...m, item: { name, collection: knownCollectionName(collection) ?? 'Unverified collection', address: nft.toString() },
+            ...m, item: { name, collection: c.name ?? (collection.equals(c.collection) ? 'Unverified collection' : 'Unverified collection (the listing names a different one)'), address: nft.toString(), verified: !!c.name },
             action: `Yes, offer ${ton(p)} GRAM for ${name}`,
             lines: [['Offer (held in escrow until accepted or withdrawn)', `${ton(p)} GRAM`], ['Gas (unused part refunded)', `${GAS.offerExtra} GRAM`]],
             dest: { title: 'Your GRAM goes to: the Twinseal registry', explain: 'It creates your own offer contract that holds the GRAM. You can withdraw any time before the owner accepts.', tag: 'Goes to' },
@@ -219,7 +254,24 @@ export function OfferForm({ nft, collection, name, send, initialPrice }: { nft: 
             <div className="row"><input inputMode="decimal" placeholder="Your offer in GRAM" value={price} onChange={(e) => setPrice(e.target.value)} />
                 <select value={hours} onChange={(e) => setHours(e.target.value)} aria-label="Offer valid for"><option value="24">24 hours</option><option value="72">3 days</option><option value="168">7 days</option></select></div>
             {err && <div className="warnc small">{err}</div>}
-            <button className="btn" onClick={go}>Review offer</button>
+            <button className="btn" disabled={checking} onClick={go}>{checking ? 'Checking the item…' : 'Review offer'}</button>
+        </div>
+    );
+}
+
+/** Shown while the market loads for the first time on this device: grey cards in the shape
+ *  of the real ones, so the screen does not jump when the listings arrive. */
+export function MarketSkeleton({ label, rows = 4 }: { label: string; rows?: number }) {
+    return (
+        <div className="stack" role="status" aria-live="polite">
+            <div className="small muted">{label}</div>
+            {Array.from({ length: rows }, (_, k) => (
+                <div key={k} className="card lcard skel" aria-hidden="true">
+                    <span className="skbox" />
+                    <span className="grow stack tight"><span className="skline" style={{ width: `${55 - k * 6}%` }} /><span className="skline short" /></span>
+                    <span className="skline price" />
+                </div>
+            ))}
         </div>
     );
 }

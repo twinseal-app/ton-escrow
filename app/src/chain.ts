@@ -1,77 +1,131 @@
 import { Address, contractAddress, beginCell, Cell, fromNano, toNano, TupleBuilder } from '@ton/core';
 import { TonClient } from '@ton/ton';
-import { ENDPOINT, INDEX_API, TONCENTER_KEY, REGISTRY, GAS, knownCollectionKind, knownCollectionName, DEPLOY_OWNER, DEPLOY_FEE_WALLET } from './config';
+import { ENDPOINT, INDEX_API, TONCENTER_KEY, REGISTRY, GAS, registryVersion, knownCollectionKind, knownCollectionName, DEPLOY_OWNER, DEPLOY_FEE_WALLET, RETIRED_REGISTRIES } from './config';
 import { indexFetch, throttledAdapter } from './throttle';
+import { notTelegramStyle, plainLabel, stripHidden, withUnverified } from './labelText';
 import { DomainCheck, DomainStatus, domainLabel, domainTradeCheck, isTonDnsCollection } from './tonDomains';
 import { TELEMINT_MIN_BALANCE, TG_NUMBERS, TG_USERNAMES, giftImageFromUri, isUsernameOrNumberCollection, labelFromUri, telemintLabel, telemintTopUpFor } from './telegramItems';
 import { giftOriginText } from './privacy';
 import {
     Marketplace, storeCreateSale, storeCreateOffer, storeCreateDeal, CollectionCfg,
 } from './contracts/Marketplace_Marketplace';
-import { storeSetPaused, storeSetMaxPrice, storeSetFees, storeSetCollection } from './contracts/Marketplace_Marketplace';
+import { storeSetPaused, storeSetMaxPrice, storeSetFees, storeSetCollection, storeRescueStrayVia } from './contracts/Marketplace_Marketplace';
 import { storeStateInit } from '@ton/core';
 import { Sale, SaleState, storeBuy, storeCancelSale, storeChangePrice, storeNftTransfer, storeRetryDelivery } from './contracts/Marketplace_Sale';
 import { Offer, OfferState, storeCloseOffer } from './contracts/Marketplace_Offer';
 import { Deal, DealState, storeDealCommit, storeDealPay, storeDealClose } from './contracts/Marketplace_Deal';
+import { CodeInfo, Kind, codeTable, knownContractRefusal, rescueTargetRefusal, tradeAddress, v1Code } from './contractVersions';
+export { rescueTargetRefusal } from './contractVersions';
 
 export const client = new TonClient({ endpoint: ENDPOINT, apiKey: TONCENTER_KEY || undefined, httpAdapter: throttledAdapter(!!TONCENTER_KEY) });
 
-export type Kind = 'sale' | 'offer' | 'deal';
+export type { Kind, Version } from './contractVersions';
 export interface Child { kind: Kind; address: Address; createdAt?: number; }
 export type AnyState = { kind: 'sale'; s: SaleState } | { kind: 'offer'; s: OfferState } | { kind: 'deal'; s: DealState };
 
 // ---------- code hashes of genuine trade contracts ----------
 const Z = new Address(0, Buffer.alloc(32));
-let codeHashes: Promise<Record<string, Kind>> | null = null;
+let codeHashes: Promise<Record<string, CodeInfo>> | null = null;
 function knownCodes() {
     if (!codeHashes) {
         codeHashes = (async () => {
             const sale = await Sale.fromInit(Z, 0n, { $$type: 'SaleConfig', seller: Z, nft: Z, collection: Z, price: 0n, feeBps: 0n, royaltyBps: 0n, royaltyAddr: Z, feeWallet: Z, maxPrice: 0n });
             const offer = await Offer.fromInit(Z, 0n, { $$type: 'OfferConfig', buyer: Z, nft: Z, collection: Z, price: 0n, feeBps: 0n, royaltyBps: 0n, royaltyAddr: Z, feeWallet: Z, expiry: 0n });
             const deal = await Deal.fromInit(Z, 0n, { $$type: 'DealConfig', seller: Z, buyer: Z, nft: Z, collection: Z, price: 0n, fee: 0n, royaltyBps: 0n, royaltyAddr: Z, feeWallet: Z, expiry: 0n });
-            return {
-                [sale.init!.code.hash().toString('hex')]: 'sale',
-                [offer.init!.code.hash().toString('hex')]: 'offer',
-                [deal.init!.code.hash().toString('hex')]: 'deal',
-            } as Record<string, Kind>;
+            // Both versions: trades on an older (v1) registry keep running on the v1 code until they finish.
+            const h = (c: Cell) => c.hash().toString('hex');
+            return codeTable([
+                [h(sale.init!.code), { kind: 'sale', ver: 2 }],
+                [h(offer.init!.code), { kind: 'offer', ver: 2 }],
+                [h(deal.init!.code), { kind: 'deal', ver: 2 }],
+                [h(v1Code('sale')), { kind: 'sale', ver: 1 }],
+                [h(v1Code('offer')), { kind: 'offer', ver: 1 }],
+                [h(v1Code('deal')), { kind: 'deal', ver: 1 }],
+            ]);
         })();
+        // If it ever fails, let the next call try again instead of failing forever (Meta AI, part 12).
+        codeHashes.catch(() => { codeHashes = null; });
     }
     return codeHashes;
 }
 
+/** A stretch of registry history not read yet: continue paging from (lt, hash) down to stop
+ *  (exclusive; null = down to the registry's first transaction). */
+export type ScanGap = { lt: string; hash: string; stop: string | null };
+
 /**
  * Every genuine trade contract is deployed by the registry, so we discover them
  * from the registry's own outgoing deploy messages. Nothing else is shown.
+ * since: the newest registry transaction (lt) already scanned. Paging stops there, so a
+ * repeat scan reads only what is new (usually one request instead of all history).
+ * gaps: older stretches an earlier scan could not finish (too long, or the node lacked
+ * history). Each scan reads what is new first, then continues the gaps with the pages left,
+ * so a long history is read over several refreshes and nothing is skipped (8-AI review, part 12).
  */
-export async function scanRegistry(maxPages = 10): Promise<Child[]> {
-    if (!REGISTRY) return [];
+export async function scanRegistry(maxPages = 10, since: string | null = null, gaps: ScanGap[] = [], registry: Address | null = REGISTRY):
+    Promise<{ children: Child[]; newestLt: string | null; gaps: ScanGap[]; complete: boolean }> {
+    const ver = registry ? registryVersion(registry) : null;
+    if (!registry || !ver) return { children: [], newestLt: since, gaps: [], complete: true };
+    const reg = registry;
     const codes = await knownCodes();
     const out: Child[] = [];
-    let lt: string | undefined;
-    let hash: string | undefined;
-    for (let page = 0; page < maxPages; page++) {
-        // Archival nodes see the full history, but testnet toncenter often has none
-        // available (HTTP 542), so fall back to a regular node.
-        const txs = await client
-            .getTransactions(REGISTRY, { limit: 50, lt, hash, archival: true })
-            .catch(() => client.getTransactions(REGISTRY!, { limit: 50, lt, hash }));
-        for (const tx of txs) {
-            for (const m of tx.outMessages.values()) {
-                if (m.info.type !== 'internal' || !m.init?.code) continue;
-                const kind = codes[m.init.code.hash().toString('hex')];
-                // Bind the address to the deployed code+data, so a faulty or
-                // malicious RPC cannot slip a different address into the market.
-                if (kind && contractAddress(0, { code: m.init.code, data: m.init.data! }).equals(m.info.dest)) {
-                    out.push({ kind, address: m.info.dest, createdAt: tx.now });
+    let budget = maxPages;
+    let newestLt: string | null = since;
+    // Read from (lt, hash) down to stop. Returns null when that stretch is fully read,
+    // or where to continue next time.
+    const walk = async (from: { lt?: string; hash?: string }, stopLt: string | null, first: boolean): Promise<ScanGap | null> => {
+        const stop = stopLt ? BigInt(stopLt) : null;
+        let lt = from.lt, hash = from.hash;
+        while (budget > 0) {
+            budget--;
+            // Archival nodes see the full history, but testnet toncenter often has none
+            // available (HTTP 542), so fall back to a regular node.
+            // to_lt: toncenter returns only transactions newer than stop (an empty answer,
+            // about 50 bytes instead of about 120 KB, when nothing changed).
+            const to_lt = stopLt ?? undefined;
+            let archival = true;
+            const txs = await client
+                .getTransactions(reg, { limit: 50, lt, hash, to_lt, archival: true })
+                .catch(() => { archival = false; return client.getTransactions(reg, { limit: 50, lt, hash, to_lt }); });
+            if (first && txs.length && (newestLt === null || txs[0].lt > BigInt(newestLt))) newestLt = txs[0].lt.toString();
+            first = false;
+            for (const tx of txs) {
+                if (stop !== null && tx.lt <= stop) return null; // reached what an earlier scan read
+                for (const m of tx.outMessages.values()) {
+                    if (m.info.type !== 'internal' || !m.init?.code || !m.init.data) continue;
+                    const info = codes[m.init.code.hash().toString('hex')];
+                    // Only the code version this registry deploys.
+                    const kind = info && info.ver === ver ? info.kind : null;
+                    // Bind the address to the deployed code+data, so a faulty or
+                    // malicious RPC cannot slip a different address into the market.
+                    if (kind && contractAddress(0, { code: m.init.code, data: m.init.data }).equals(m.info.dest)) {
+                        out.push({ kind, address: m.info.dest, createdAt: tx.now });
+                    }
                 }
             }
+            if (txs.length < 50) {
+                // A short page from an archival node = the registry's first transaction. A regular
+                // node may simply not keep older history: keep the place and try again later (Meta AI).
+                if (archival || (stop === null && txs.length === 0 && lt === undefined)) return null;
+                return txs.length ? { lt: txs[txs.length - 1].lt.toString(), hash: txs[txs.length - 1].hash().toString('base64'), stop: stopLt }
+                    : lt && hash ? { lt, hash, stop: stopLt } : null;
+            }
+            const last = txs[txs.length - 1];
+            lt = last.lt.toString();
+            hash = last.hash().toString('base64');
         }
-        if (txs.length < 50) break;
-        const last = txs[txs.length - 1];
-        lt = last.lt.toString();
-        hash = last.hash().toString('base64');
+        return lt && hash ? { lt, hash, stop: stopLt } : null;
+    };
+    // 1. What is new since the last scan.
+    const rest: ScanGap[] = [];
+    const fresh = await walk({}, since, true);
+    if (fresh) rest.push(fresh);
+    // 2. Older stretches left over from earlier scans, newest first.
+    for (const g of gaps) {
+        const still = await walk({ lt: g.lt, hash: g.hash }, g.stop, false);
+        if (still) rest.push(still);
     }
-    return out;
+    return { children: out, newestLt, gaps: rest, complete: rest.length === 0 };
 }
 
 export async function readState(c: Child): Promise<AnyState | null> {
@@ -84,30 +138,101 @@ export async function readState(c: Child): Promise<AnyState | null> {
     }
 }
 
+/**
+ * Version 2 only: who may pull this trade's own item out with RetryDelivery right now. A finished trade
+ * sends it only to whoever it still owes it to (owedTo; an item delivered and later sent back without a
+ * notice is owed to nobody: only the registry's owner can return it). An open trade sends an item that
+ * arrived the wrong way only back to its sender (strayFrom). undefined = a version 1 trade (no such
+ * record: use nftTo). A failed read throws, so the caller shows no button rather than a wrong one.
+ */
+export async function readPullableBy(st: AnyState, address: Address): Promise<Address | null | undefined> {
+    const ver = registryVersion(st.s.registry);
+    if (ver === 1) return undefined;
+    // Not one of our registries: never fall back to the version 1 rule (8-AI review of item 78).
+    if (ver !== 2) throw new Error('Not a trade of one of our registries.');
+    const c = st.kind === 'sale' ? client.open(Sale.fromAddress(address)) : st.kind === 'offer' ? client.open(Offer.fromAddress(address)) : client.open(Deal.fromAddress(address));
+    // Read fresh, not from the cached list: the record and the open/closed state must be from the same moment.
+    const [s, returning] = await Promise.all([readState({ kind: st.kind, address }), c.getReturningTo()]);
+    if (!s) throw new Error('Could not read the trade.');
+    // A return already on its way: RetryDelivery refuses until it lands (the contract's returnPending check).
+    if (returning) return null;
+    return s.s.closed ? await c.getOwedTo() : await c.getStrayFrom();
+}
+
+/** Version 2 only: a trade's item records, for the owner page's rescue check. null = a version 1 trade. */
+export type ItemRecord = { owedTo: Address | null; strayFrom: Address | null; returningTo: Address | null; nftRescued: boolean };
+export async function readItemRecord(st: AnyState, address: Address): Promise<ItemRecord | null> {
+    if (registryVersion(st.s.registry) !== 2) return null;
+    const c = st.kind === 'sale' ? client.open(Sale.fromAddress(address)) : st.kind === 'offer' ? client.open(Offer.fromAddress(address)) : client.open(Deal.fromAddress(address));
+    const [owedTo, strayFrom, returningTo, nftRescued] = await Promise.all([c.getOwedTo(), c.getStrayFrom(), c.getReturningTo(), c.getNftRescued()]);
+    return { owedTo, strayFrom, returningTo, nftRescued };
+}
+
+/**
+ * Why the trade would refuse a rescue of its own item right now (the same rules as RescueStray in the
+ * version 2 contracts), or null if it would accept. A Sale may also be rescued while open if it never went
+ * live (the rescue then closes it); a Deal or Offer only once closed. Nothing may be owed or on its way.
+ */
+export function rescueRefusal(st: AnyState, rec: ItemRecord, itemHere: boolean): string | null {
+    if (!itemHere) return 'The item is not in this trade contract.';
+    if (rec.returningTo) return 'A return of this item is on its way. Wait a few minutes and check again.';
+    if (rec.owedTo) return `This item is owed to ${rec.owedTo.toString()}: they can pull it with "Deliver it to me". No rescue needed.`;
+    if (rec.strayFrom) return `Its sender ${rec.strayFrom.toString()} is on record and can pull it back themselves. No rescue needed.`;
+    if (st.kind === 'sale' ? st.s.active : !st.s.closed) return st.kind === 'sale' ? 'The listing is live: the item is the seller\'s deposit.' : 'This trade is still open. Wait until it closes (or its deadline passes and it is closed).';
+    return null;
+}
+
+
+/** Owner only (multisig order): ask a version 2 trade, through its registry, to send its own stuck item to `to`.
+ *  The registry logs every request on-chain. The trade itself re-checks every rule and refuses otherwise. */
+export function txRescueStray(registry: Address, trade: Address, nft: Address, to: Address): TxMessage {
+    // Only a version 2 registry knows this order; and never to an address that can't be the item's owner.
+    if (registryVersion(registry) !== 2) throw new Error('Only a trade of the current contract version can be rescued here.');
+    const refused = rescueTargetRefusal(registry, trade, nft, to);
+    if (refused) throw new Error(refused);
+    const body = beginCell().store(storeRescueStrayVia({ $$type: 'RescueStrayVia', target: trade, queryId: qid(), nft, to })).endCell();
+    return { address: registry.toString(), amount: toNano('0.15').toString(), payload: b64(body), summary: `RESCUE: send the item ${nft.toString()} held in trade ${trade.toString()} to ${to.toString()}` };
+}
+
+const RETIRED_ADDRS: Address[] = RETIRED_REGISTRIES.map((a) => Address.parse(a));
+/** Why `to` can't receive a rescued item because of what it is on chain: one of our registries, or a Twinseal
+ *  trade contract (the item would land in another trade as a new stray). null = neither. A failed read throws. */
+export async function destinationContractRefusal(to: Address): Promise<string | null> {
+    const retired = RETIRED_ADDRS;
+    if (registryVersion(to) !== null || retired.some((r) => r.equals(to))) return knownContractRefusal(to, true, retired, null, {});
+    const st = await client.getContractState(to);
+    const hash = st.state === 'active' && st.code ? Cell.fromBoc(st.code)[0].hash().toString('hex') : null;
+    return knownContractRefusal(to, false, retired, hash, hash ? await knownCodes() : {});
+}
+
 /** Read a contract that the user opened from a shared link, and check it is genuinely ours. */
 export async function readVerified(address: Address): Promise<AnyState | null> {
     if (!REGISTRY) return null;
     const st = await client.getContractState(address);
     if (st.state !== 'active' || !st.code) return null;
     const codes = await knownCodes();
-    const kind = codes[Cell.fromBoc(st.code)[0].hash().toString('hex')];
-    if (!kind) return null;
-    const s = await readState({ kind, address });
-    if (!s || !s.s.deployed || !s.s.registry.equals(REGISTRY)) return null;
+    const info = codes[Cell.fromBoc(st.code)[0].hash().toString('hex')];
+    if (!info) return null;
+    const s = await readState({ kind: info.kind, address });
+    // One of our registries (the current one or an older one whose trades still run), and the code
+    // version that registry deploys.
+    if (!s || !s.s.deployed || registryVersion(s.s.registry) !== info.ver) return null;
     // Anyone can deploy our code with hand-made data (deployed = true, any fee
     // wallet). Only the address the registry itself derives is genuine.
     if (!(await expectedAddress(s)).equals(address)) return null;
     return s;
 }
 
-/** The address the registry derives for this trade's (registry, id, cfg). */
+/** The address the registry derives for this trade's (registry, id, cfg), in the code version that
+ *  registry deploys. A registry that is not ours gets an address nothing can match. */
 export async function expectedAddress(st: AnyState): Promise<Address> {
-    const init =
-        st.kind === 'sale' ? await Sale.init(st.s.registry, st.s.id, st.s.cfg)
-        : st.kind === 'offer' ? await Offer.init(st.s.registry, st.s.id, st.s.cfg)
-        : await Deal.init(st.s.registry, st.s.id, st.s.cfg);
-    return contractAddress(0, init);
+    const ver = registryVersion(st.s.registry);
+    if (!ver) return Z;
+    return tradeAddress(st.kind, ver, st.s.registry, st.s.id, st.s.cfg);
 }
+
+/** True for a trade on an older registry (contract version 1): it keeps working, but new trades go to the current one. */
+export const isOlderVersion = (st: AnyState) => registryVersion(st.s.registry) === 1 && !!REGISTRY && !st.s.registry.equals(REGISTRY);
 
 // ---------- NFT checks ----------
 export interface NftInfo { index: bigint; collection: Address | null; owner: Address; }
@@ -115,7 +240,8 @@ export interface NftInfo { index: bigint; collection: Address | null; owner: Add
 export async function nftData(nft: Address): Promise<NftInfo | null> {
     try {
         const r = await client.runMethod(nft, 'get_nft_data');
-        r.stack.readBigNumber(); // init flag
+        // init = 0: the item is not set up yet (no real owner); treat it as unreadable.
+        if (r.stack.readBigNumber() === 0n) return null;
         const index = r.stack.readBigNumber();
         const collection = r.stack.readAddressOpt();
         const owner = r.stack.readAddress();
@@ -142,11 +268,18 @@ function nftLabel(n: any, meta: any): string {
             if (d) return d;
         }
     } catch { /* fall through */ }
+    // The kind of the collection the item NAMES (our vetted list). Telegram-style labels
+    // ("@name", "+888...") come from the metadata link only for Telegram's own collections;
+    // any other collection could put "/username/durov.json" in its link (8-AI review, part 13).
+    let kind: string | null = null;
+    try { if (n?.collection_address) kind = knownCollectionKind(Address.parse(n.collection_address)); } catch { kind = null; }
     const uri: string = n?.content?.uri ?? '';
-    const fromUri = typeof uri === 'string' ? labelFromUri(uri) : null;
+    const fromUri = typeof uri === 'string' && (kind === 'username' || kind === 'number' || kind === 'gift') ? labelFromUri(uri) : null;
     if (fromUri && !fromUri.includes('#')) return fromUri;   // @username or +888 number
     const name = meta?.token_info?.[0]?.name ?? n?.content?.name;
-    if (typeof name === 'string' && name.trim()) return name.trim().slice(0, 60);
+    // Strip invisible and text-direction characters, so a made-up name can't
+    // visually reorder or hide part of itself (e.g. to look like another item).
+    if (typeof name === 'string') { const clean = plainLabel(name); if (clean) return notTelegramStyle(clean, kind); }
     if (fromUri) return fromUri;                              // gift: "Plushpepe #1081"
     return 'Item #' + String(n?.index ?? '?');
 }
@@ -197,7 +330,7 @@ export function nftImage(nft: Address | string | null | undefined): string | nul
 
 /** NFTs the wallet owns right now, from toncenter's indexer, vetted collections first.
  *  Read-only and best effort: a failed lookup just leaves the address box. */
-export async function ownedNfts(owner: Address, max = 500): Promise<OwnedNft[]> {
+export async function ownedNfts(owner: Address, max = 500, onFirst?: (l: OwnedNft[]) => void): Promise<OwnedNft[]> {
     const out: OwnedNft[] = [];
     for (let offset = 0; offset < max; offset += 100) {
         const url = `${INDEX_API}/nft/items?owner_address=${encodeURIComponent(owner.toRawString())}&limit=100&offset=${offset}`;
@@ -209,27 +342,61 @@ export async function ownedNfts(owner: Address, max = 500): Promise<OwnedNft[]> 
                 const collection = n.collection_address ? Address.parse(n.collection_address) : null;
                 const collectionName = collection ? knownCollectionName(collection) : null;
                 const name = nftLabel(n, j.metadata?.[n.address]);
+                if (claimsKnownCollection(n)) needsProof.add(address.toRawString());
                 rememberImage(n);
                 const giftOrigin = rememberOrigin(n, j.metadata?.[n.address]);
                 const own = collection ? j.metadata?.[n.collection_address]?.token_info?.[0]?.name : null;
-                const ownName = typeof own === 'string' && own.trim() ? own.trim().slice(0, 40) : (collection ? 'Collection ' + collection.toString().slice(-6) : 'No collection');
+                const ownName = typeof own === 'string' && plainLabel(own) ? plainLabel(own).slice(0, 40) + ' (unverified)' : (collection ? 'Collection ' + collection.toString().slice(-6) : 'No collection');
                 const group = { key: collection ? collection.toRawString() : 'none', label: collectionName ?? ownName, vetted: !!collectionName };
                 out.push({ address, collection, name, collectionName, group, giftOrigin });
             } catch { /* skip malformed entries */ }
         }
         if (items.length < 100) break;
     }
-    out.sort((a, b) => Number(!!b.collectionName) - Number(!!a.collectionName) || a.name.localeCompare(b.name));
-    return out;
+    const sortOwned = (l: OwnedNft[]) => l.sort((a, b) => Number(!!b.collectionName) - Number(!!a.collectionName) || a.name.localeCompare(b.name));
+    // Show the list straight away (owner's test, 20 Dec 2026: a wallet with 115 NFTs waited about a minute on
+    // "Loading your items…" while every claimed item was checked one by one). Until its collection confirms
+    // it, a claimed item carries " (unverified)", as before; the Sell screen checks the picked item itself
+    // before anything is signed, so showing the list early changes no safety check.
+    if (onFirst && out.some((o) => needsProof.has(o.address.toRawString()) && !proven.has(o.address.toRawString()))) {
+        onFirst(sortOwned(out.map((o) => ({ ...o, name: shownLabel(o.address.toRawString(), o.name) }))));
+    }
+    // Items that claim a known collection: ask the collection (first ones first). A refused claim
+    // leaves the known group; an item not checked yet keeps " (unverified)" on its name.
+    await proveItems(out.map((o) => o.address), 40);
+    for (const o of out) {
+        const k = o.address.toRawString();
+        if (!needsProof.has(k)) continue;
+        if (proven.get(k) === false && o.collection) {
+            o.group = { key: 'claim:' + o.collection.toRawString(), label: `Claims to be ${o.collectionName ?? 'a known collection'} (unverified)`, vetted: false };
+            o.collectionName = null;
+        }
+        o.name = shownLabel(k, o.name);
+    }
+    return sortOwned(out);
+}
+
+/**
+ * The collection an item belongs to, and its Twinseal-verified name only if the collection itself confirms
+ * the item (get_nft_address_by_index). Anyone can deploy an item that merely CLAIMS to be in a known
+ * collection (for example a fake "@durov" naming the Telegram Usernames collection), so the claim alone
+ * is never shown as verified (security review, 13 Dec 2026).
+ */
+export async function confirmedCollection(nft: Address): Promise<{ collection: Address | null; name: string | null }> {
+    const info = await nftData(nft).catch(() => null);
+    if (!info?.collection) return { collection: null, name: null };
+    const known = knownCollectionName(info.collection);
+    if (!known) return { collection: info.collection, name: null };
+    return { collection: info.collection, name: (await nftBelongsTo(nft, info)) ? known : null };
 }
 
 /** Display details of one NFT for the confirmation screen (best effort). */
 export async function describeNft(nft: Address): Promise<TxItem> {
     // Same lookup as everywhere else: indexer with retries, then the item's own name (Telegram items).
     const name = (await nftNames([nft]).catch(() => new Map<string, string>())).get(nft.toRawString()) ?? 'NFT';
-    const info = await nftData(nft);
-    const collection = info?.collection ? (knownCollectionName(info.collection) ?? 'Unverified collection') : 'Unknown collection';
-    return { name, collection, address: nft.toString() };
+    const c = await confirmedCollection(nft);
+    const collection = c.collection ? (c.name ?? 'Unverified collection') : 'Unknown collection';
+    return { name, collection, address: nft.toString(), verified: !!c.collection && !!c.name };
 }
 
 /** Contracts this wallet sent NFTs to (its last 100 outgoing NFT transfers), as raw addresses.
@@ -247,17 +414,80 @@ export async function nftSentTo(owner: Address): Promise<Set<string>> {
     return out;
 }
 
+/** Names and gift pictures already looked up, to keep with the market snapshot (labels only). */
+export function knownLabels(addrs: Address[]): { names: Map<string, string>; images: Map<string, string> } {
+    const names = new Map<string, string>(), images = new Map<string, string>();
+    for (const a of addrs) {
+        const k = a.toRawString();
+        const n = nameCache.get(k); if (n && (!needsProof.has(k) || proven.get(k) === true)) names.set(k, n);   // unproven claims are not kept
+        const i = imageCache.get(k); if (i) images.set(k, i);
+    }
+    return { names, images };
+}
+/** Fills the name and picture lists from the last visit's snapshot, so names show at once
+ *  and are not looked up again. A gift picture is kept only if it is a Telegram gift URL. */
+export function seedLabels(names: Map<string, string>, images: Map<string, string>): void {
+    for (const [k, v] of names) { const clean = typeof v === 'string' && v.length <= 120 ? stripHidden(v) : ''; if (!nameCache.has(k) && clean) nameCache.set(k, clean); }
+    for (const [k, v] of images) if (!imageCache.has(k) && /^https:\/\/nft\.fragment\.com\/gift\/[a-z0-9]{1,40}-\d{1,9}\.webp$/.test(v)) imageCache.set(k, v);
+}
+
 /** Display names for many NFTs at once (labels only; trades always use addresses). */
 const nameCache = new Map<string, string>();
+/** Items whose label only means something if the item really is in the known collection it
+ *  names (a Telegram username/number/gift or a .ton domain). Anyone can deploy an item that
+ *  CLAIMS such a collection and calls itself "@durov", so these labels carry " (unverified)"
+ *  until the collection itself confirms the item (8-AI review, part 13 debate). */
+const needsProof = new Set<string>();
+const proven = new Map<string, boolean>();
+const PROOFS_PER_CALL = 20;
+function claimsKnownCollection(n: any): boolean {
+    try {
+        if (!n?.collection_address) return false;
+        const c = Address.parse(n.collection_address);
+        return isTonDnsCollection(c) || knownCollectionKind(c) !== null;
+    } catch { return false; }
+}
+/** Ask the collections about items whose label depends on them (at most `limit` lookups). */
+const proofTries = new Map<string, number>();
+async function proveItems(addrs: Address[], limit = PROOFS_PER_CALL): Promise<void> {
+    // Items asked about least often go first, so a few that keep failing can't hold back the
+    // rest of a long list: each retry moves further through it (8-AI review, part 13 round 2).
+    const todo = addrs.filter((a) => needsProof.has(a.toRawString()) && !proven.has(a.toRawString()))
+        .sort((x, y) => (proofTries.get(x.toRawString()) ?? 0) - (proofTries.get(y.toRawString()) ?? 0))
+        .slice(0, limit);
+    for (const a of todo) {
+        const k = a.toRawString();
+        proofTries.set(k, (proofTries.get(k) ?? 0) + 1);
+        try {
+            // Only a clear answer decides. A network error leaves the item undecided (still shown
+            // "(unverified)" and asked again later), never marked as refused for the session.
+            const r = await client.runMethod(a, 'get_nft_data');
+            const init = r.stack.readBigNumber(); const index = r.stack.readBigNumber(); const collection = r.stack.readAddressOpt();
+            if (init === 0n || !collection) { proven.set(k, false); continue; }   // not set up / no collection: a clear no
+            const tb = new TupleBuilder(); tb.writeNumber(index);
+            const c = await client.runMethod(collection, 'get_nft_address_by_index', tb.build());
+            proven.set(k, c.stack.readAddress().equals(a));
+        } catch { /* not decided: ask again next time */ }
+    }
+}
+/** The label to show: unproven claims of a known collection are marked. */
+function shownLabel(raw: string, label: string): string {
+    return needsProof.has(raw) && proven.get(raw) !== true ? withUnverified(label) : label;
+}
+/** How many of these items still wait for their collection to confirm them (for a retry). */
+export function unprovenCount(addrs: Address[]): number {
+    return addrs.filter((a) => needsProof.has(a.toRawString()) && !proven.has(a.toRawString()) && nameCache.has(a.toRawString())).length;
+}
 export async function nftNames(addrs: Address[]): Promise<Map<string, string>> {
     const want = addrs.filter((a) => !nameCache.has(a.toRawString()));
     for (let i = 0; i < want.length; i += 50) {
         const part = want.slice(i, i + 50);
+        const asked = new Set(part.map((a) => a.toRawString()));
         const q = part.map((a) => 'address=' + encodeURIComponent(a.toRawString())).join('&');
         try {
             const j = await indexFetch(`${INDEX_API}/nft/items?${q}&limit=50`);
             for (const n of j.nft_items ?? []) {
-                try { nameCache.set(Address.parse(n.address).toRawString(), nftLabel(n, j.metadata?.[n.address])); rememberImage(n); rememberOrigin(n, j.metadata?.[n.address]); } catch { /* skip */ }
+                try { const raw = Address.parse(n.address).toRawString(); if (!asked.has(raw)) continue; /* only addresses we asked for (8-AI review, part 13) */ if (claimsKnownCollection(n)) needsProof.add(raw); nameCache.set(raw, nftLabel(n, j.metadata?.[n.address])); rememberImage(n); rememberOrigin(n, j.metadata?.[n.address]); } catch { /* skip */ }
             }
         } catch { /* names are best effort */ }
     }
@@ -266,7 +496,7 @@ export async function nftNames(addrs: Address[]): Promise<Map<string, string>> {
         try {
             const r = await client.runMethod(a, 'get_telemint_token_name');
             const label = telemintLabel(r.stack.readString());
-            if (label) nameCache.set(a.toRawString(), label);
+            if (label) { needsProof.add(a.toRawString()); nameCache.set(a.toRawString(), label); }
         } catch { /* not a Telegram item */ }
     }
     // .ton domains name themselves too (get_domain), when the indexer had nothing.
@@ -275,26 +505,33 @@ export async function nftNames(addrs: Address[]): Promise<Map<string, string>> {
             const info = await nftData(a);
             if (!info || !isTonDnsCollection(info.collection)) continue;
             const label = domainLabel((await client.runMethod(a, 'get_domain')).stack.readCell().beginParse().loadStringTail());
-            if (label) nameCache.set(a.toRawString(), label);
+            if (label) { needsProof.add(a.toRawString()); nameCache.set(a.toRawString(), label); }
         } catch { /* best effort */ }
     }
+    await proveItems(addrs);
     const out = new Map<string, string>();
-    for (const a of addrs) { const n = nameCache.get(a.toRawString()); if (n) out.set(a.toRawString(), n); }
+    for (const a of addrs) { const k = a.toRawString(); const n = nameCache.get(k); if (n) out.set(k, shownLabel(k, n)); }
     return out;
 }
 
 /** After a wallet reports "sent": did the destination process a message from us since
  *  `sinceSec`? 'ok' = processed and accepted, 'failed' = processed but refused (the
  *  value bounces back minus fees), null = not seen yet. Never guesses. */
-export async function checkDelivery(dest: Address, from: Address, sinceSec: number): Promise<'ok' | 'failed' | null> {
+export async function checkDelivery(dest: Address, from: Address, sinceSec: number, payload?: string): Promise<'ok' | 'failed' | null> {
+    // Match THIS message, not just "the newest one from this wallet": the body we asked the wallet
+    // to send must be the body that arrived (8-AI review, part 13). A quick retry or another
+    // message from the same wallet to the same contract can no longer answer for this one.
+    let want: Buffer | null = null;
+    try { want = (payload ? Cell.fromBase64(payload) : beginCell().endCell()).hash(); } catch { return null; } // unreadable body: never match "any message" (whole-picture review)
     try {
-        const txs = await client.getTransactions(dest, { limit: 15 });
+        const txs = await client.getTransactions(dest, { limit: 40 });
         for (const tx of txs) {
             if (tx.now < sinceSec - 5) continue;
             const im = tx.inMessage;
             if (!im || im.info.type !== 'internal' || !im.info.src.equals(from)) continue;
+            if (!want || !im.body.hash().equals(want)) continue;
             const d: any = tx.description;
-            const ok = d?.type === 'generic' && !d.aborted && d.computePhase?.type === 'vm' && d.computePhase.success;
+            const ok = d?.type === 'generic' && !d.aborted && d.computePhase?.type === 'vm' && d.computePhase.success && d.actionPhase?.success !== false;
             return ok ? 'ok' : 'failed';
         }
         return null;
@@ -393,7 +630,9 @@ export async function verifyItem(t: ItemTerms): Promise<Verification> {
 // ---------- transaction builders (TON Connect messages) ----------
 /** item: the NFT this action concerns. The confirmation screen shows it and asks the
  *  user to tick that it is the right one before the wallet opens. */
-export interface TxItem { name: string; collection: string; address: string }
+/** verified: true only when the collection is a vetted one AND it confirmed this item. The pre-sign
+ *  sheet shows "Twinseal-verified" only on this flag, never from the collection text (8-AI review, part 16). */
+export interface TxItem { name: string; collection: string; address: string; verified?: boolean }
 export interface TxMessage {
     address: string; amount: string; payload?: string; stateInit?: string; summary: string;
     item?: TxItem;
@@ -444,17 +683,14 @@ export async function telemintTopUp(nft: Address): Promise<bigint> {
     const info = await nftData(nft);
     let nameItem: boolean;
     if (info) {
-        nameItem = isUsernameOrNumberCollection(info.collection);   // gifts and other NFTs: no top-up
+        // gifts and other NFTs: no top-up. The collection the item names must also confirm it
+        // (get_nft_address_by_index), so a look-alike item can't collect the top-up (8-AI review, part 13).
+        nameItem = isUsernameOrNumberCollection(info.collection) && await nftBelongsTo(nft, info);
     } else {
-        // Could not read the item's collection: fall back to its own Telegram name, so a
-        // username or number is still topped up (its deposit would bounce otherwise).
-        try {
-            const r = await client.runMethod(nft, 'get_telemint_token_name');
-            const label = telemintLabel(r.stack.readString());
-            nameItem = !!label && (label.startsWith('@') || label.startsWith('+'));
-        } catch {
-            return 0n;   // not a Telegram item
-        }
+        // Could not read the item's collection: no top-up. Any contract can answer Telegram's name
+        // getter, so it can't decide where GRAM goes; a real username or number just bounces back
+        // to the seller and can be listed again (8-AI review, part 13).
+        return 0n;
     }
     if (!nameItem) return 0n;
     return telemintTopUpFor(true, await client.getBalance(nft));

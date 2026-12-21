@@ -8,9 +8,9 @@ const src = readFileSync(SITE + '_worker.js', 'utf8');
 const html = readFileSync(SITE + 'index.html', 'utf8');
 // Load the worker as plain JS (it is an ES module for Cloudflare): no named exports, so add a test hook.
 const mod: any = { exports: {} };
-new Function('module', src.replace('export default', 'module.exports =') + '\nmodule.exports.__t = { readStats, withCounter, formatGram, SECURITY_HEADERS, SHOW_ABOVE };')(mod);
+new Function('module', src.replace('export default', 'module.exports =') + '\nmodule.exports.__t = { readStats, withCounter, formatGram, SECURITY_HEADERS, SHOW_ABOVE, statsDown };')(mod);
 const worker = mod.exports;
-const { readStats, withCounter, formatGram, SECURITY_HEADERS } = worker.__t;
+const { readStats, withCounter, formatGram, SECURITY_HEADERS, statsDown } = worker.__t;
 
 let stats: unknown = { completed: 11, gram: '123.4', updated: 1797000000 };
 let statsStatus = 200;
@@ -20,6 +20,7 @@ beforeEach(() => {
     stats = { completed: 11, gram: '123.4', updated: 1797000000 };
     statsStatus = 200;
     statsCalls = 0;
+    statsDown.until = 0;
     (global as any).fetch = async (url: string) => {
         statsCalls++;
         if (statsStatus === 0) throw new Error('network down');
@@ -40,7 +41,7 @@ const env = {
     },
 };
 const get = async (path: string) => {
-    const res: Response = await worker.fetch(new Request('https://twinseal-home.pages.dev' + path), env, { waitUntil() {} });
+    const res: Response = await worker.fetch(new Request('https://twinseal.app' + path), env, { waitUntil() {} });
     return { res, text: await res.text() };
 };
 
@@ -90,7 +91,19 @@ describe('website trade counter (item 45)', () => {
         statsStatus = 503;
         expect((await get('/')).text).toBe(html);
         statsStatus = 0;
+        statsDown.until = 0;
         expect((await get('/')).text).toBe(html);
+    });
+
+    it('when the chat server is down, the next views do not wait for it again for a minute', async () => {
+        statsStatus = 503;
+        expect((await get('/')).text).toBe(html);
+        const calls = statsCalls;
+        statsStatus = 200;
+        expect((await get('/')).text).toBe(html);          // still within the minute: not asked again
+        expect(statsCalls).toBe(calls);
+        statsDown.until = Date.now() - 1;                 // the minute is over
+        expect((await get('/')).text).toContain('trades completed on-chain');
     });
 
     it('only the home page is touched, and every response carries the same security headers as site/_headers', async () => {
@@ -115,5 +128,36 @@ describe('website trade counter (item 45)', () => {
         expect(readStats({ completed: 11, gram: '1', updated: 5 })).toEqual({ completed: 11, gram: '1' });
         expect(readStats({ completed: 11, gram: '1', updated: 0 })).toBeNull();
         expect(withCounter('x<!--trade-counter-->', { completed: 10, gram: '1' })).toBe('x<!--trade-counter-->');
+    });
+});
+
+describe('own domain twinseal.app (item 8)', () => {
+    const at = (u: string) => worker.fetch(new Request(u), env, { waitUntil() {} }) as Promise<Response>;
+
+    it('sends the old address and www to https://twinseal.app, keeping the path and the query', async () => {
+        for (const u of ['https://twinseal-home.pages.dev/', 'https://www.twinseal.app/', 'https://TWINSEAL-HOME.pages.dev/']) {
+            const res = await at(u);
+            expect(res.status).toBe(301);
+            expect(res.headers.get('Location')).toBe('https://twinseal.app/');
+            expect(res.headers.get('Content-Security-Policy')).toBe(SECURITY_HEADERS['Content-Security-Policy']);
+        }
+        const res = await at('https://twinseal-home.pages.dev/check?d=foundation.ton');
+        expect(res.status).toBe(301);
+        expect(res.headers.get('Location')).toBe('https://twinseal.app/check?d=foundation.ton');
+    });
+
+    it('a redirected /check never reaches toncenter or the counter (so the per-IP limit on twinseal.app cannot be dodged)', async () => {
+        statsCalls = 0;
+        await at('https://twinseal-home.pages.dev/check?d=foundation.ton');
+        await at('https://twinseal-home.pages.dev/');
+        expect(statsCalls).toBe(0);
+    });
+
+    it('serves the site normally on twinseal.app and on preview copies', async () => {
+        for (const u of ['https://twinseal.app/', 'https://claude-test.twinseal-home.pages.dev/']) {
+            const res = await at(u);
+            expect(res.status).toBe(200);
+            expect(await res.text()).toContain('Twinseal');
+        }
     });
 });

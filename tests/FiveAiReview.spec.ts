@@ -34,7 +34,7 @@ describe('Round 7: claims from the three-AI review', () => {
         await deal.send(env.buyer.getSender(), { value: toNano('0.05') }, { $$type: 'DealClose', queryId: 0n });
         await transferNft(env.nft, env.seller, deal.address, toNano('0.001'));
         expect(await env.nft.getOwner()).toEqualAddress(deal.address);
-        expect((await deal.getState()).nftTo).toEqualAddress(env.seller.address);
+        expect(await deal.getOwedTo()).toEqualAddress(env.seller.address);
         // Anyone (even a stranger) can push it back; it can only go to the seller.
         await deal.send(env.stranger.getSender(), { value: toNano('0.1') }, { $$type: 'RetryDelivery', queryId: 0n });
         expect(await env.nft.getOwner()).toEqualAddress(env.seller.address);
@@ -99,8 +99,12 @@ describe('Round 7: H-01 fix also covers Sale and Offer, and normal returns are u
         await transferNft(env.nft, env.stranger, sale.address, toNano('0.05'));
         expect(await env.nft.getOwner()).toEqualAddress(sale.address);
         await unlock();
-        // The seller cancels the (never active) listing: the NFT goes to whoever sent it.
+        // The seller cancels the (never active) listing: the NFT is owed to whoever sent it,
+        // who pulls it with RetryDelivery (8-AI review F8: the seller doesn't pay for it).
         await sale.send(env.seller.getSender(), { value: toNano('0.2') }, { $$type: 'CancelSale', queryId: 0n });
+        expect(await env.nft.getOwner()).toEqualAddress(sale.address);
+        expect(await sale.getOwedTo()).toEqualAddress(env.stranger.address);
+        await sale.send(env.stranger.getSender(), { value: toNano('0.1') }, { $$type: 'RetryDelivery', queryId: 0n });
         expect(await env.nft.getOwner()).toEqualAddress(env.stranger.address);
     });
 
@@ -325,13 +329,17 @@ describe('Round 7: successful returns are confirmed by the NFT receipt (Excesses
     beforeEach(async () => {
         env = await setup();
     });
-    it('after a confirmed return, a later silent deposit by the seller is recoverable at once', async () => {
+    // Changed by Fix B (next contract version): a silent NFT is owed to nobody, so RetryDelivery
+    // cannot move it; the confirmed return leaves no lock, so the registry owner can rescue it at once.
+    it('after a confirmed return, a later silent deposit is not locked and the registry owner can rescue it at once', async () => {
         const { deal } = await createDeal(env, toNano('10'));
         await deal.send(env.seller.getSender(), { value: toNano('0.05') }, { $$type: 'DealClose', queryId: 0n });
         await transferNft(env.nft, env.seller, deal.address, toNano('0.05'));     // late, returned and confirmed
         expect(await env.nft.getOwner()).toEqualAddress(env.seller.address);
         await transferNft(env.nft, env.seller, deal.address, 0n);                 // sent again, silently
         await deal.send(env.stranger.getSender(), { value: toNano('0.1') }, { $$type: 'RetryDelivery', queryId: 0n });
+        expect(await env.nft.getOwner()).toEqualAddress(deal.address);         // owed to nobody: not pulled
+        await env.market.send(env.owner.getSender(), { value: toNano('0.1') }, { $$type: 'RescueStrayVia', target: deal.address, queryId: 0n, nft: env.nft.address, to: env.seller.address });
         expect(await env.nft.getOwner()).toEqualAddress(env.seller.address);   // no hour-long lock
     });
     it('an Excesses message from anyone but the NFT changes nothing', async () => {

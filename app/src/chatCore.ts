@@ -14,8 +14,28 @@ export interface ChatSummary {
     preview?: string | null; // null: unchanged since the "since" the app passed (keep the old one)
     archived?: boolean;  // no new message for 30 days: shown under "Archived", still readable
 }
-export interface ChatMessage { id: string; seq: number; mine: boolean; text: string; at: number; hasLink: boolean; hasAddress?: boolean }
-export interface ChatDetail extends ChatSummary { messages: ChatMessage[]; theyReadUpTo: number; blockedByMe: boolean; paused: boolean }
+export interface ChatMessage {
+    id: string; seq: number; mine: boolean; text: string; at: number; hasLink: boolean; hasAddress?: boolean;
+    /** Locked (end-to-end encrypted) message: the server sends the envelope; the app opens it and fills text. */
+    locked?: boolean; envelope?: string;
+    /** Locked message that failed a check on this phone (never shown as text). */
+    problem?: string;
+    lockedFlags?: string[];
+    /** When the sending device was removed (seconds), for the "after removal" label (item 67 review, H1/A2). */
+    lockedRemovedAt?: number;
+}
+export type PairRequestRow = {
+    card: { signPk: string; boxPk: string; kind: 'phone' | 'desktop'; name: string }; at: number;
+    rid: string; commit: string; sig: string; time: number; n2?: string; approver?: string; n1?: string;
+};
+export interface LockedAck { mine: boolean; ack: string; sig: string; at: number }
+export interface ChatDetail extends ChatSummary {
+    messages: ChatMessage[]; theyReadUpTo: number; blockedByMe: boolean; paused: boolean;
+    // Only when the server's locked-chat switch is on:
+    lockedChat?: boolean; me?: string; otherRaw?: string; acks?: LockedAck[]; theyWaitForMe?: boolean; iWait?: boolean;
+    /** Item 64: when old (server-readable) messages move into a locked section; and whether mine exists. */
+    legacyNotice?: number; legacySection?: boolean;
+}
 export interface TonProofItem { timestamp: number; domain: { lengthBytes: number; value: string }; payload: string; signature: string }
 
 export class ChatError extends Error {
@@ -67,6 +87,7 @@ export function signInErrorText(e: unknown): string {
     const name = typeof err?.name === 'string' ? err.name : '';
     const msg = typeof err?.message === 'string' ? err.message : '';
     if (msg === 'closed') return 'Nothing was signed. The wallet list was closed.';
+    if (msg === 'wallet-mismatch') return 'Chat sign-in stopped: the server answered with a different wallet than the one you signed with. Nothing was changed in the app. Try again.';
     if (msg === 'noproof') return 'Your wallet connected but did not sign the chat code. Try again, or try another wallet app.';
     if (name === 'UserRejectsError') return 'Nothing was signed. The request was cancelled in your wallet.';
     if (name === 'WalletWrongNetworkError') return 'Your wallet is on the wrong network. Switch it to mainnet and try again.';
@@ -137,11 +158,32 @@ export function chatClient(base: string, initData: () => string, fetchImpl: Fetc
         send: (id: string, text: string) => call<{ id: string; seq: number; at: number; hasLink: boolean; hasAddress?: boolean }>('POST', `/api/chats/${encodeURIComponent(id)}/messages`, { text }),
         block: (id: string) => call<{ ok: true }>('POST', `/api/chats/${encodeURIComponent(id)}/block`, {}),
         unblock: (id: string) => call<{ ok: true }>('POST', `/api/chats/${encodeURIComponent(id)}/unblock`, {}),
-        report: (id: string, reason: string) => call<{ ok: true }>('POST', `/api/chats/${encodeURIComponent(id)}/report`, { reason }),
+        report: (id: string, reason: string, locked?: ReportItem[]) =>
+            call<{ ok: true }>('POST', `/api/chats/${encodeURIComponent(id)}/report`, locked ? { reason, locked } : { reason }),
         listingAlerts: () => call<ListingAlerts>('GET', '/api/listing-alerts'),
         setListingAlerts: (b: { on: false } | { on: true; every: number; kinds: AlertKind[]; maxPrice: string | null }) =>
             call<ListingAlerts>('POST', '/api/listing-alerts', b),
         setSalesRecap: (on: boolean) => call<ListingAlerts>('POST', '/api/sales-recap', { on }),
+        // Locked chat (items 58-60)
+        keyLog: (wallet: string) => call<{ entries: any[]; head: string | null; seq: number; pending: any }>('GET', `/api/keys/${encodeURIComponent(wallet)}`),
+        keyNonce: () => call<{ nonce: string }>('GET', '/api/keys/nonce'),
+        keyStep: (entry: string, auth: unknown) => call<{ pending: boolean; seq: number; hash: string; readyAt?: number }>('POST', '/api/keys', { entry, auth }),
+        keyFinish: () => call<{ ok: true }>('POST', '/api/keys/pending/finish', {}),
+        keyPendingOnChain: () => call<{ done: boolean; waiting: boolean }>('POST', '/api/keys/pending/onchain', {}),
+        keyRequest: (r: { card: { signPk: string; boxPk: string; kind: string; name: string }; rid: string; time: number; commit: string; sig: string }) =>
+            call<{ ok: true; expiresAt: number }>('POST', '/api/keys/request', r),
+        keyRequests: () => call<{ requests: PairRequestRow[] }>('GET', '/api/keys/requests'),
+        /** Commit-reveal pairing (item 67 review, H3): an existing device answers with n2; the new device reveals n1. */
+        keyPairAnswer: (rid: string, n2: string, device: string, sig: string) => call<{ ok: true }>('POST', '/api/keys/request/answer', { rid, n2, device, sig }),
+        keyPairReveal: (rid: string, n1: string) => call<{ ok: true }>('POST', '/api/keys/request/reveal', { rid, n1 }),
+        legacy: (id: string) => call<{ label: string; section: { accountPk: string; blob: string } | null }>('GET', `/api/chats/${encodeURIComponent(id)}/legacy`),
+        keyProof: (wallet: string, n: number) => call<{ n: number; proof: { siblings: string[]; leaf: { key: string; value: string } | null } }>('GET', `/api/keys/proof/${encodeURIComponent(wallet)}?n=${n}`),
+        keyCancel: (device: string, sig: string) => call<{ ok: true }>('POST', '/api/keys/pending/cancel', { device, sig }),
+        backupGen: () => call<{ gen: number }>('GET', '/api/keys/backup-gen'),
+        claimBackupGen: (gen: number) => call<{ gen: number }>('POST', '/api/keys/backup-gen', { gen }),
+        sendLocked: (id: string, envelope: string) => call<{ id: string; seq: number; at: number }>('POST', `/api/chats/${encodeURIComponent(id)}/messages`, { envelope }),
+        ack: (id: string, ack: string, sig: string) => call<{ ok: true }>('POST', `/api/chats/${encodeURIComponent(id)}/ack`, { ack, sig }),
+        wait: (id: string) => call<{ ok: true }>('POST', `/api/chats/${encodeURIComponent(id)}/wait`, {}),
     };
 }
 export type ChatClient = ReturnType<typeof chatClient>;
@@ -212,7 +254,9 @@ export function formatProposal(gram: string, hours: number): string {
 
 export function parseProposal(text: string): { gram: string; hours: number } | null {
     const m = PROPOSAL_RE.exec(text.trim());
-    return m ? { gram: m[1], hours: Number(m[2]) } : null;
+    // A typed "Proposal: 0 GRAM" is never a price (the app's own button can't make one).
+    if (!m || !(Number(m[1]) > 0)) return null;
+    return { gram: m[1], hours: Number(m[2]) };
 }
 
 /** The newest proposal that has not run out, with who made it. */
@@ -263,12 +307,12 @@ export function tradeFromChain(it: ChainItemLike, nowSec = Math.floor(Date.now()
     if (st.kind === 'offer') {
         const open = !st.s.closed && !late;
         return { ...base, kind: 'offer', nft: st.s.cfg.nft.toRawString(), seller: null, buyer: st.s.cfg.buyer.toRawString(), priceNano: st.s.cfg.price, expiry, open,
-            stage: st.s.closed ? (st.s.nftTo && st.s.nftTo.toRawString() === st.s.cfg.buyer.toRawString() ? 'Accepted' : 'Withdrawn or closed') : late ? 'Expired' : 'GRAM held in escrow, waiting for the owner' };
+            stage: st.s.closed ? (st.s.nftTo && st.s.nftTo.toRawString() === st.s.cfg.buyer.toRawString() ? 'Accepted' : 'Withdrawn or closed') : late ? 'Expired, GRAM not yet returned' : 'GRAM held in escrow, waiting for the owner' };
     }
     const open = !st.s.closed && !late;
     const d = st.s;
     return { ...base, kind: 'deal', nft: d.cfg.nft.toRawString(), seller: d.cfg.seller.toRawString(), buyer: d.cfg.buyer.toRawString(), priceNano: d.cfg.price, expiry, open,
-        stage: d.closed ? (d.nftTo && d.nftTo.toRawString() === d.cfg.buyer.toRawString() ? 'Completed' : 'Closed') : late ? 'Expired'
+        stage: d.closed ? (d.nftTo && d.nftTo.toRawString() === d.cfg.buyer.toRawString() ? 'Completed' : 'Closed') : late ? 'Expired, deposits not yet returned'
             : d.sellerDeposited && d.buyerPaid ? 'Both sides in, finishing' : d.sellerDeposited ? 'Item locked, waiting for payment' : d.buyerPaid ? 'Paid, waiting for the item' : 'Created, waiting for the item' };
 }
 
@@ -338,3 +382,72 @@ export function lastChainEvent(trades: TradeLite[]): { text: string; at: number 
     return { text: `${EVENT_WORD[newest.kind]} at ${gramText(newest.priceNano)} GRAM, ${newest.stage.toLowerCase()}`, at: newest.createdAt };
 }
 
+
+/**
+ * Locked chat pin (item 67 review, parts 10-11 debate D2 + R4): what this phone remembers about a chat,
+ * so the server can't quietly turn a locked chat back into a plain one (by leaving out lockedChat) or
+ * swap who is in it (other wallet, role, item) between two refreshes.
+ */
+/** One locked message in a report: its text with the sender's signature, or a gap this device couldn't open (D3). */
+export type ReportItem = { seq: number; text: string; kind: number; innerSig: string } | { seq: number; unreadable: true };
+
+/**
+ * Builds a report from the newest locked rows (oldest first in the result): one unbroken stretch, as the
+ * server requires. A row this device can't open becomes a gap instead of ending the stretch (D3), so one
+ * bad row can't hide the messages before it. Stops at maxChars of text. Gaps at the old end are dropped.
+ */
+export function buildReport(rows: { seq: number }[], opened: { seq: number; text: string; kind: number; innerSig: string }[], maxChars = 350_000): { items: ReportItem[]; gaps: number } {
+    const bySeq = new Map(opened.map((g) => [g.seq, g]));
+    const out: ReportItem[] = [];
+    let chars = 0;
+    for (let i = rows.length - 1; i >= 0; i--) {
+        const g = bySeq.get(rows[i].seq);
+        if (!g) { out.unshift({ seq: rows[i].seq, unreadable: true }); continue; }
+        if (chars + g.text.length > maxChars) break;
+        chars += g.text.length;
+        out.unshift(g);
+    }
+    while (out.length && 'unreadable' in out[0]) out.shift();
+    if (!out.some((x) => !('unreadable' in x))) return { items: [], gaps: 0 };
+    return { items: out, gaps: out.filter((x) => 'unreadable' in x).length };
+}
+
+export interface ChatPin { item: string; role: string; me?: string; otherRaw?: string; locked: boolean }
+
+/** Why a fresh server answer doesn't match what this phone pinned for the chat, or null when it matches. */
+export function pinCheck(pin: ChatPin | undefined, d: ChatDetail): string | null {
+    if (!pin) return null;
+    const changed = (a: string | undefined, b: string | undefined) => !!a && !!b && a !== b;
+    // The item and the role are in every answer: once pinned, one that goes missing counts as changed too, so a
+    // server can't get past this check by leaving them out (whole-picture review, Meta W3). The wallets may be
+    // left out (applyPin then uses the pinned ones).
+    const gone = (a: string | undefined, b: string | undefined) => !!a && !b;
+    if (changed(pin.item, d.item) || changed(pin.role, d.role) || gone(pin.item, d.item) || gone(pin.role, d.role)
+        || changed(pin.me, d.me) || changed(pin.otherRaw, d.otherRaw)) {
+        return "Locked chat stopped: this chat's details changed on the server. Nothing was sent. Close the chat and open it again; if this stays, report it.";
+    }
+    return null;
+}
+
+/** The pin after this answer: once locked, always locked; the wallets are kept the first time they are seen. */
+export function pinFrom(d: ChatDetail, old?: ChatPin): ChatPin {
+    return {
+        item: old?.item || d.item,
+        role: old?.role || d.role,
+        me: old?.me || d.me,
+        otherRaw: old?.otherRaw || d.otherRaw,
+        locked: !!old?.locked || d.lockedChat === true || d.messages.some((m) => m.locked),
+    };
+}
+
+/** The answer the screen uses: a pinned-locked chat stays locked even if the server leaves the fields out. */
+export function applyPin(d: ChatDetail, pin: ChatPin): ChatDetail {
+    if (!pin.locked) return d;
+    return { ...d, lockedChat: true, me: d.me ?? pin.me, otherRaw: d.otherRaw ?? pin.otherRaw };
+}
+
+/**
+ * Which locked rows were already opened: seq AND envelope, so a row the server swaps at a seq we
+ * already saw is opened again instead of hidden (item 67 review, parts 10-11 debate D1/A1).
+ */
+export const rowKey = (m: { seq: number; envelope?: string }) => `${m.seq}|${m.envelope ?? ''}`;

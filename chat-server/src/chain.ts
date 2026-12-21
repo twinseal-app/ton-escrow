@@ -2,12 +2,13 @@
 // The seller of a chat ALWAYS comes from here, never from what a user sends:
 //   - the item's current owner, or
 //   - if the item is held by a genuine Twinseal listing, the seller written in that listing.
-import { Address, Cell, TupleBuilder, contractAddress } from '@ton/core';
+import { Address, Cell, TupleBuilder } from '@ton/core';
 import type { ContractProvider, Transaction } from '@ton/core';
 import type { Deploy, ListingReads } from './listings';
 import { Sale, SaleState } from '../../build/Marketplace/Marketplace_Sale';
 import { Deal, DealState } from '../../build/Marketplace/Marketplace_Deal';
 import { Offer } from '../../build/Marketplace/Marketplace_Offer';
+import { Version, registryVersion, tradeAddress } from '../../scripts/contractVersions';
 
 export interface NftInfo { index: bigint; collection: Address | null; owner: Address }
 
@@ -19,6 +20,10 @@ export interface ChainReads {
     saleState(address: Address): Promise<SaleState | null>;
     dealState(address: Address): Promise<DealState | null>;
     publicKey(wallet: Address): Promise<string | null>; // 64 hex chars
+    /** Device keys this wallet removed ON-CHAIN (successful text-comment transfers to the removal address), with the time
+     *  (item 67 review, N7). Removal transactions from `wallet` back to time `since` (pages back as far as needed; throws ChainUnavailable
+     *  if that point can't be reached, so "not found" always means "not there"). */
+    revocations?(wallet: Address, revokeAddress: Address, since?: number): Promise<Map<string, number>>;
 }
 
 export interface ResolvedItem { nft: string; collection: string; seller: string; listing: string | null }
@@ -37,12 +42,22 @@ export class ChainUnavailable extends Error {
 /** A get-method that ran and failed (e.g. the contract does not exist) is an answer, not an outage. */
 export const isAnswer = (e: unknown) => /exit_code|exit code/i.test(String((e as any)?.message || e));
 
-/** Code hash of the deployed Sale contract. A test checks it still matches the build, so a
- *  contract change can't silently break listing checks. Saves work on every chat opened. */
-export const SALE_CODE_HASH = '9345e05bbc6fceb38d58bb56212ffa1e7c475d81a1fa5867252fe11e311ecae6';
-
-/** Code hash of Twinseal's private-deal contract (a test checks it against the build). */
-export const DEAL_CODE_HASH = '9bbe83676f1c1919abe05d7c5356b73640b5f8de3ddf649b1917b631d5c81891';
+/** Code hashes of the Sale and private-deal contracts, per contract version (1: the first mainnet registry,
+ *  whose trades keep running until they finish; 2: the current build). A test checks them against the build
+ *  and the recorded version 1 code, so a contract change can't silently break listing checks. */
+export const SALE_CODE_HASHES: Record<string, Version> = {
+    '9345e05bbc6fceb38d58bb56212ffa1e7c475d81a1fa5867252fe11e311ecae6': 1,
+    '4ccfe295c9113302c46da843871fb58d1b6008df0636ae671f6272db22bc2f2a': 2,
+};
+export const DEAL_CODE_HASHES: Record<string, Version> = {
+    '9bbe83676f1c1919abe05d7c5356b73640b5f8de3ddf649b1917b631d5c81891': 1,
+    'b627114a20ab0d60a9f5f6b5201ad1c6067f243dc638915b47c85616a722dd53': 2,
+};
+/** The Sale code hash a registry deploys (for new-listing alerts of the configured registry). */
+export const saleHashFor = (ver: Version) => Object.keys(SALE_CODE_HASHES).find((h) => SALE_CODE_HASHES[h] === ver)!;
+/** The current build's (version 2) Sale and Deal code hashes. */
+export const SALE_CODE_HASH = saleHashFor(2);
+export const DEAL_CODE_HASH = Object.keys(DEAL_CODE_HASHES).find((h) => DEAL_CODE_HASHES[h] === 2)!;
 
 /**
  * May this chat's seller still write? Yes while the item is in their wallet, in their own genuine open
@@ -59,16 +74,18 @@ export async function sellerStillHolds(reads: ChainReads, chat: { nft: string; s
     const owner = info.owner.toRawString();
     if (owner === chat.seller || owner === chat.buyer) return true;
     const code = await reads.codeHash(info.owner);
-    const genuine = async (st: { registry: Address; cfg: { nft: Address } }, init: Promise<{ code: Cell; data: Cell }>) =>
-        st.registry.equals(registry) && st.cfg.nft.equals(nft) && contractAddress(0, await init).equals(info.owner);
-    if (code === SALE_CODE_HASH) {
+    // Ours: the configured registry or an older one whose trades still run, the code version that registry
+    // deploys, this item, and the address the registry would derive.
+    const genuine = async (kind: 'sale' | 'deal', ver: Version, st: { registry: Address; id: bigint; cfg: any }) =>
+        registryVersion(st.registry, registry) === ver && st.cfg.nft.equals(nft) && (await tradeAddress(kind, ver, st.registry, st.id, st.cfg)).equals(info.owner);
+    if (code && SALE_CODE_HASHES[code]) {
         const st = await reads.saleState(info.owner);
-        return !!st && st.deployed && !st.closed && (await genuine(st, Sale.init(st.registry, st.id, st.cfg))) && st.cfg.seller.toRawString() === chat.seller;
+        return !!st && st.deployed && !st.closed && (await genuine('sale', SALE_CODE_HASHES[code], st)) && st.cfg.seller.toRawString() === chat.seller;
     }
-    if (code === DEAL_CODE_HASH) {
+    if (code && DEAL_CODE_HASHES[code]) {
         // An open deal between exactly these two people (the seller put the item in; the buyer still has to pay).
         const st = await reads.dealState(info.owner);
-        return !!st && st.deployed && !st.closed && (await genuine(st, Deal.init(st.registry, st.id, st.cfg)))
+        return !!st && st.deployed && !st.closed && (await genuine('deal', DEAL_CODE_HASHES[code], st))
             && st.cfg.seller.toRawString() === chat.seller && st.cfg.buyer.toRawString() === chat.buyer;
     }
     // Not an offer: an offer holds the item only for the moment it passes it on to the buyer (it is closed
@@ -110,14 +127,14 @@ export async function resolveItem(reads: ChainReads, nftInput: string, opts: { r
 
     const owner = info.owner;
     const code = await reads.codeHash(owner);
-    if (code && code === SALE_CODE_HASH) {
+    if (code && SALE_CODE_HASHES[code]) {
+        const ver = SALE_CODE_HASHES[code];
         const st = await reads.saleState(owner);
-        if (!st || !st.deployed || st.closed || !st.registry.equals(opts.registry) || !st.cfg.nft.equals(nft)) {
+        if (!st || !st.deployed || st.closed || registryVersion(st.registry, opts.registry) !== ver || !st.cfg.nft.equals(nft)) {
             throw new ChainCheckError('Could not confirm this listing');
         }
         // Anyone can deploy our code with hand-made data; only the address the registry derives is genuine.
-        const init = await Sale.init(st.registry, st.id, st.cfg);
-        const expected = contractAddress(0, init);
+        const expected = await tradeAddress('sale', ver, st.registry, st.id, st.cfg);
         if (!expected.equals(owner)) throw new ChainCheckError('Could not confirm this listing');
         return { nft: nft.toRawString(), collection: collection.toRawString(), seller: st.cfg.seller.toRawString(), listing: owner.toRawString() };
     }
@@ -141,7 +158,12 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * retries count against the same per-minute budget as first tries (security review, 11 Dec 2026).
  * waits is only for tests.
  */
-export interface ReadHooks { beforeRetry?: () => Promise<boolean>; waits?: number[] }
+export interface ReadHooks {
+    beforeRetry?: () => Promise<boolean>; waits?: number[];
+    /** toncenter v3 (base like https://toncenter.com/api/v3, key, fetch): lets removals be read as the wallet's own sends
+     *  to the removal address only, so tiny transfers sent TO the wallet can't push them out of reach (whole-picture W-3). */
+    v3?: { base: string; key?: string; fetch: typeof fetch };
+}
 
 /**
  * One blockchain read, tried up to 3 times. toncenter without an API key allows about 1 request a
@@ -251,5 +273,80 @@ export function clientReads(client: RunMethodClient, hooks: ReadHooks = {}): Cha
             if (!r) return null;
             try { return r.stack.readBigNumber().toString(16).padStart(64, '0'); } catch { return null; }
         },
+        async revocations(wallet, revokeAddress, since = 0) {
+            const out = new Map<string, number>();
+            if (hooks.v3) return await ownRemovals(hooks.v3, wallet, revokeAddress, since, read, hooks.beforeRetry);
+            const get = client.getTransactions;
+            if (!get) return out;
+            // Page back until `since` (whole-picture review, round 2, Meta): a busy wallet's removal may be further back
+            // than the newest 50, and peers scan further too. If 6 pages (300) don't reach it, the answer is
+            // "can't tell", never "not removed".
+            const txs: any[] = [];
+            let from: { lt: string; hash: string } | undefined;
+            for (let page = 0; ; page++) {
+                if (page >= 6) throw new ChainUnavailable();
+                // Each extra page is one more toncenter read: it takes budget like a retry does.
+                if (page > 0 && hooks.beforeRetry && !(await hooks.beforeRetry())) throw new ChainUnavailable();
+                const got = await read('wallet transactions', () => get.call(client, wallet, from ? { limit: 50, lt: from.lt, hash: from.hash, inclusive: false } as any : { limit: 50 }));
+                if (got === null) throw new ChainUnavailable();
+                const fresh = from ? got.filter((tx: any) => tx.lt.toString() !== from!.lt) : got;
+                txs.push(...fresh);
+                const last = got[got.length - 1];
+                if (got.length < 50 || !last || last.now < since) break;
+                from = { lt: last.lt.toString(), hash: last.hash().toString('base64') };
+            }
+            for (const tx of txs) {
+                const d: any = tx.description;
+                if (d?.aborted || (d?.computePhase?.type === 'vm' && d.computePhase.success === false) || d?.actionPhase?.success === false) continue;
+                for (const m of tx.outMessages.values()) {
+                    if (m.info.type !== 'internal' || !m.info.dest.equals(revokeAddress)) continue;
+                    try {
+                        const sl = m.body.beginParse();
+                        if (sl.remainingBits < 32 || sl.loadUint(32) !== 0) continue;
+                        const text = sl.loadStringTail();
+                        const k = /^twinseal-revoke v1 ([A-Za-z0-9_-]{43})$/.exec(text)?.[1];
+                        if (k && (!out.has(k) || out.get(k)! > tx.now)) out.set(k, tx.now);
+                    } catch { /* not a text comment */ }
+                }
+            }
+            return out;
+        },
     };
+}
+
+/**
+ * Removals as the wallet's OWN messages to the removal address (toncenter v3 /messages?source=&destination=),
+ * whole-picture review W-3. Anyone can send a wallet thousands of tiny transfers; those are not messages FROM the
+ * wallet, so they never count against the page limit. Each answer must really be from this wallet to that address;
+ * anything else, or more than 6 pages (600 removals), is "can't tell" (ChainUnavailable), never "not removed".
+ */
+async function ownRemovals(v3: NonNullable<ReadHooks['v3']>, wallet: Address, revokeAddress: Address, since: number,
+    read: <T>(what: string, f: () => Promise<T>) => Promise<T | null>, beforeRetry?: () => Promise<boolean>): Promise<Map<string, number>> {
+    const out = new Map<string, number>();
+    const me = wallet.toRawString(), to = revokeAddress.toRawString();
+    const raw = (a: unknown) => { try { return typeof a === 'string' ? Address.parse(a).toRawString() : null; } catch { return null; } };
+    for (let page = 0; ; page++) {
+        if (page >= 6) throw new ChainUnavailable();
+        if (page > 0 && beforeRetry && !(await beforeRetry())) throw new ChainUnavailable();
+        const url = `${v3.base}/messages?source=${encodeURIComponent(me)}&destination=${encodeURIComponent(to)}&start_utime=${Math.max(0, Math.floor(since))}&limit=100&offset=${page * 100}&sort=desc`;
+        const j: any = await read('wallet removals', async () => {
+            const res = await v3.fetch(url, { headers: v3.key ? { 'X-API-Key': v3.key } : {} });
+            if (!res.ok) throw Object.assign(new Error('toncenter ' + res.status), { status: res.status });
+            return res.json();
+        });
+        const msgs: any[] | null = Array.isArray(j?.messages) ? j.messages : null;
+        if (!msgs) throw new ChainUnavailable();
+        for (const m of msgs) {
+            if (raw(m?.source) !== me || raw(m?.destination) !== to) throw new ChainUnavailable();
+            const at = Number(m.created_at);
+            if (!Number.isFinite(at) || at < since) continue;
+            try {
+                const sl = Cell.fromBase64(String(m?.message_content?.body ?? '')).beginParse();
+                if (sl.remainingBits < 32 || sl.loadUint(32) !== 0) continue;
+                const k = /^twinseal-revoke v1 ([A-Za-z0-9_-]{43})$/.exec(sl.loadStringTail())?.[1];
+                if (k && (!out.has(k) || out.get(k)! > at)) out.set(k, at);
+            } catch { /* not a text comment */ }
+        }
+        if (msgs.length < 100) return out;
+    }
 }

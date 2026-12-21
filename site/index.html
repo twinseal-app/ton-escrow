@@ -7,7 +7,7 @@
 <meta name="description" content="Swap Telegram usernames for GRAM with a stranger. One contract per trade moves both sides at once, or neither. 0% fee during the beta.">
 <meta name="theme-color" content="#000000">
 <!-- No scripts at all: this page cannot run code, even if someone tries to inject some. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self' data:; media-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self' data:; media-src 'self'; base-uri 'none'; form-action 'self'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta property="og:title" content="Twinseal: nobody in the middle">
 <meta property="og:description" content="Swap Telegram usernames for GRAM with a stranger. One contract per trade moves both sides at once, or neither. 0% fee during the beta.">
@@ -23,7 +23,7 @@
 <header class="nav">
   <div class="w">
     <a class="logo" href="#top"><svg viewBox="0 0 100 100" aria-hidden="true"><path d="M15 14h26v15h-11v42h11v15H18a3 3 0 0 1-3-3z"/><path d="M85 14H59v15h11v42H59v15h23a3 3 0 0 0 3-3z"/><rect x="40" y="40" width="20" height="20" rx="2" transform="rotate(45 50 50)"/></svg>Twinseal</a>
-    <nav class="links" aria-label="Sections"><a href="#story">How it works</a><a href="#tour">Tour</a><a href="#fees">Fees</a><a href="#truth">Safety</a><a href="#updates">Updates</a><a href="#faq">FAQ</a></nav>
+    <nav class="links" aria-label="Sections"><a href="#story">How it works</a><a href="#check">Check a .ton</a><a href="#tour">Tour</a><a href="#fees">Fees</a><a href="#truth">Safety</a><a href="#updates">Updates</a><a href="#faq">FAQ</a></nav>
     <a class="btn b2 sm" href="https://t.me/TwinsealBot">Open in Telegram</a>
   </div>
 </header>
@@ -75,10 +75,22 @@
         <div class="stage3"><div class="ph"><div class="s"><div class="isl"></div><div class="bar"></div><img src="img/app5.jpg" alt="Twinseal on-chain record of completed trades"></div></div></div>
       </article>
       <article class="ch">
-        <div class="txt"><div class="num">04 / TALK</div><h3>Message sellers without sharing your Telegram profile.</h3><p>In deal chat they see only your wallet address, never your Telegram name, @username or photo. Agree a price, then lock it in escrow from the same chat.</p><ul><li>The app tells you if your wallet can point to you</li><li>Chat can never move your GRAM</li></ul><p class="fine">Your wallet is public on the blockchain: a Telegram username or a "Gifted by" gift in it can point to you. For more privacy, trade from a separate wallet.</p></div>
+        <div class="txt"><div class="num">04 / TALK</div><h3>Message sellers without sharing your Telegram profile.</h3><p>In deal chat they see only your wallet address, never your Telegram name, @username or photo. Tap "Message seller" on a listing, agree a price, then lock it in escrow from the same chat.</p><ul><li>The app tells you if your wallet can point to you</li><li>Chat can never move your GRAM</li></ul><p class="fine">Your wallet is public on the blockchain: a Telegram username or a "Gifted by" gift in it can point to you. For more privacy, trade from a separate wallet.</p></div>
         <div class="stage3"><div class="ph"><div class="s"><div class="isl"></div><div class="bar"></div><img src="img/app6.jpg" alt="Deal chat: the buyer sees the seller only as a wallet address, and the seller suggests a price"></div></div></div>
       </article>
     </div>
+  </div>
+</section>
+
+<section class="cks" id="check">
+  <div class="w">
+    <div class="shead"><span class="kick">Free tool</span><h2 class="mt22">Check a .ton domain.</h2><p class="lede">Before you buy, see what the blockchain says: is it the real thing, who holds it, its past transfers and when it must be renewed. Free, no sign-up.</p></div>
+    <form class="ckf" action="/check" method="get" role="search">
+      <label for="d">A .ton name or an NFT address</label>
+      <div><input id="d" name="d" type="text" placeholder="foundation.ton" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="200" required><button class="btn b1" type="submit">Check</button></div>
+    </form>
+    <!--check-counter-->
+    <p class="ckfine">Facts only. It does not prove that a seller, a buyer or a deal is safe. Usernames and gifts come later.</p>
   </div>
 </section>
 
@@ -90,7 +102,6 @@
       <div class="vph"><video controls playsinline preload="none" poster="img/poster2.jpg" aria-label="19-second preview of the Twinseal app"><source src="img/preview.mp4" type="video/mp4"></video></div>
       <div class="calls r"><div class="call"><b>Offer on any name</b><span>Even one that isn't listed</span></div><div class="call"><b>Private deal link</b><span>For a price you already agreed</span></div></div>
     </div>
-    <div class="soon live"><span class="soon-tag">New</span><p><b>Deal chat is live.</b> Tap "Message seller" on a listing, agree a price, then start the escrow from the chat. Chat can never move your GRAM.</p></div>
   </div>
 </section>
 
@@ -111,19 +122,20 @@
       <div class="col">
         <span class="kick">Protects you today</span>
         <div class="st"><b>We never hold your item or GRAM.</b><p>Each trade is its own contract.</p></div>
-        <div class="st"><b>Admins can't touch a trade.</b><p>2 of 3 signatures for any change; fee never above 3%. <a href="https://github.com/dwugamess-lab/ton-escrow/blob/main/docs/SECURITY_REVIEW.md">How ↗</a></p></div>
+        <div class="st"><b>Admins can't touch a trade.</b><p>2 of 3 signatures for any change; fee never above 3%. <a href="https://github.com/twinseal-app/ton-escrow/blob/main/docs/SECURITY_REVIEW.md">How ↗</a></p></div>
         <div class="st"><b>Only checked items.</b><p>Usernames, +888 numbers, 95 Telegram gift collections and .ton domains. Each collection is checked on-chain, and items that can be edited after you buy them are never allowed.</p></div>
         <div class="st"><b>Chat can't move money.</b><p>Deal chat only carries words. You still check and sign every trade in your own wallet.</p></div>
-        <div class="st"><b>Open code, 280+ tests.</b><p>Public source, fuzz tests, free scanners. <a href="https://github.com/dwugamess-lab/ton-escrow">Code ↗</a></p></div>
-        <div class="addr"><div><small>Registry contract</small><code>EQB6U6IYcHaIbNFuFxgKVf2DTDhl-bEpk9akSyo69K0ni9W3</code></div><a class="btn b2 sm" href="https://tonviewer.com/EQB6U6IYcHaIbNFuFxgKVf2DTDhl-bEpk9akSyo69K0ni9W3">Verify ↗</a></div>
+        <div class="st"><b>Locked chat, end-to-end encrypted.</b><p>Once you and the other person turn it on with your wallets, only your devices can read new messages, not our server.</p></div>
+        <div class="st"><b>Public code, 800+ tests.</b><p>Anyone can read and check it (source-available license), fuzz tests, free scanners, and every line read by eight AIs. <a href="https://github.com/twinseal-app/ton-escrow">Code ↗</a></p></div>
+        <div class="addr"><div><small>Registry contract</small><code>EQDugWPoiq-v9bxWJF_0c-GZlWRBJenA26Tv4iMd8oH5P5u0</code></div><a class="btn b2 sm" href="https://tonviewer.com/EQDugWPoiq-v9bxWJF_0c-GZlWRBJenA26Tv4iMd8oH5P5u0">Verify ↗</a></div>
       </div>
       <div class="col no">
         <span class="kick">Not done yet</span>
-        <div class="st"><b>No professional audit yet.</b><p>Tests are not an audit. One comes before limits rise.</p></div>
+        <div class="st"><b>No professional audit yet.</b><p>Tests and AI reviews are not an audit. One comes before limits rise.</p></div>
         <!--track-record--><div class="st"><b>A short track record.</b><p>On mainnet so far: 4 completed sales, 2 cancelled listings and 1 refund, each ending as it should. All were our own test trades. A start, not proof.</p></div><!--/track-record-->
         <div class="st"><b>Refunds after a deadline need a tap.</b><p>Tap the button in My trades, or our helper bot does it, which can take a few hours.</p></div>
-        <div class="st"><b>Bug bounty: rewards not set yet.</b><p>Report flaws privately; valid reports are credited. <a href="https://github.com/dwugamess-lab/ton-escrow/blob/main/docs/BUG_BOUNTY.md">Report ↗</a></p></div>
-        <div class="st"><b>Chat is not end-to-end encrypted.</b><p>Our server could technically read messages. Quiet chats are archived after 30 days and deleted 1 year after the last message.</p></div>
+        <div class="st"><b>Bug bounty: rewards not set yet.</b><p>Report flaws privately; valid reports are credited. <a href="https://github.com/twinseal-app/ton-escrow/blob/main/docs/BUG_BOUNTY.md">Report ↗</a></p></div>
+        <!--locked-chat--><div class="st"><b>Locked chat isn't independently audited.</b><p>Until both people turn it on, and for older messages until 4 Jan 2027, our server could technically read a chat. Quiet chats are archived after 30 days and deleted 1 year after the last message.</p></div><!--/locked-chat-->
       </div>
     </div>
   </div>
@@ -133,11 +145,54 @@
   <div class="w">
     <div class="shead"><span class="kick">Security updates</span><h2 class="mt22">Safer, day by day.</h2><p class="lede">Every change that makes Twinseal safer, newest first. Facts only: Twinseal is not professionally audited yet.</p></div>
     <ol class="days" tabindex="0" aria-label="Security updates, newest first. Scroll for older days.">
+      <li><time datetime="2026-12-20">20 Dec 2026</time><ul>
+        <li><b>New contract version: items sent the wrong way can come back.</b> If an item reached a trade contract without the usual notice (some wallets send it that way), or came back after its trade finished, it could stay stuck there. Now the contract remembers who sent it, so that wallet can pull it back from the app. For the rare case with nobody on record, the owner can return it only through a 2-of-3 multisig order, logged on the blockchain. Read line by line by eight AIs until all agreed, with new tests. New trades use the new registry; trades already open on the old one finish there as before.</li>
+      </ul></li>
+      <li><time datetime="2026-12-19">19 Dec 2026</time><ul>
+        <li><b>Website on its own database.</b> This website's visitor and check counters now use their own database, apart from deal chat's, so heavy use of the website can't affect chat.</li>
+        <li><b>Locked chat: our early test history.</b> The owner's 4 test wallets used locked chat before two later safety rules existed, so their chats stopped with a warning. Only their history already posted on the blockchain in the daily key check of 18 Dec is now checked without those two rules; every newer step, and every other wallet, gets today's rules in full. The exact list is public in the code.</li>
+        <li><b>Test copy closed.</b> The test copy of the app from the phone tests can no longer reach the chat server; only the live app can.</li>
+      </ul></li>
+      <li><time datetime="2026-12-17">17 Dec 2026</time><ul>
+        <li><b>Locked chat for everyone.</b> End-to-end encrypted deal chat is switched on for all users: once both people turn it on with their wallets, new messages are sealed on their own devices and our server can't read them. It was tested on Android phones, an iPhone, Telegram Web and Telegram Desktop with two wallet apps, and read line by line by eight AIs until all agreed. It is not independently audited yet. A daily fingerprint of everyone's device keys is posted on the blockchain so a swapped key can be caught. Older messages are sealed to the people in each chat from 4 Jan 2027, then the readable copies are deleted.</li>
+        <li><b>App on its own address.</b> The app now lives at app.twinseal.app, on the domain Twinseal owns; the old address forwards there. Wallet sign-ins for deal chat are only accepted for the new address.</li>
+        <li><b>App build tool updated.</b> The tool that builds the app moved to a newer version that fixes published problems in its developer server (they never reached the live app). Every library warning from GitHub was checked; the rest are in developer-only tools or wait for a fix, and are watched.</li>
+      </ul></li>
+      <li><time datetime="2026-12-16">16 Dec 2026</time><ul>
+        <li><b>Own web address.</b> This website now lives at twinseal.app, a domain Twinseal owns; the old address forwards here. Each visitor can run at most 5 .ton checks per 10 seconds, so nobody can use up the free check for everyone else. Cloudflare's Bot Fight Mode now challenges known bad bots, and the check has its own blockchain key, separate from the app's.</li>
+        <li><b>Helper bot's wallet words.</b> The secret words of the helper bot's wallet can now be used only by jobs from the protected main branch; the older, wider copy was deleted.</li>
+        <li><b>Code repository.</b> The main branch is protected (no deleting or rewriting it; every change goes through a pull request), and GitHub now blocks keys from being pushed into the code by mistake and warns about known problems in the libraries we use.</li>
+        <li><b>Helper bot watch.</b> The helper bot that refunds expired offers and deals now reports to an outside service after every run, and the owner gets an alert if it stops or fails.</li>
+        <li><b>Whole-system review finished.</b> Eight AIs (Claude, ChatGPT, Gemini, Grok, DeepSeek, Perplexity, Mistral and Meta AI) read every line of the contracts, the app, the chat server, this website, the helper bot and the GitHub jobs in 25 parts, then checked how the parts work together, and argued until all eight agreed. It is an AI review, not a professional audit.</li>
+        <li><b>Helper bot and GitHub jobs.</b> One unreadable trade no longer stops the helper bot's refund sweep, and it stops with an error if its contract code isn't exactly the live code. Jobs that hold wallet keys or publish the app run only from the main branch, the hosting key sits only in a separate publish step, and security scanners are pinned to exact, fingerprinted versions; a scanner that crashes now fails the run.</li>
+        <li><b>Accepting an offer.</b> The app checks the offer is still open just before you sign, and no longer says "Sold" before the payment arrives.</li>
+        <li><b>Locked chat (testers only).</b> A flood of tiny transfers to someone's wallet can no longer stop their locked chats, and the live app keeps locked chat off if a safety setting is missing.</li>
+      </ul></li>
+      <li><time datetime="2026-12-15">15 Dec 2026</time><ul>
+        <li><b>Eight-AI cross-check, locked chat panel.</b> Locked chat (still switched off except for testers) now opens a message again after a short outage instead of leaving it on "Opening…", labels a damaged message, and only names the other person's new device when it is one of the app's own names. Removing a lost device with your wallet tells you if the 0.01 GRAM already went out, and a retry doesn't charge you again.</li>
+        <li><b>Eight-AI cross-check, chat screen.</b> A chat with an unreadable item now shows a warning and turns Start escrow off instead of breaking the screen. Your own message no longer hides one the other person sent at the same moment. Start escrow checks again at your tap that the proposal is still the newest and not expired, and the "listed" price chip shows the exact price. Reports, blocks and sends can't be doubled or undone by a slow answer.</li>
+        <li><b>Eight-AI cross-check, deal chat.</b> Signing in to the deal chat no longer fails when a saved wallet address can't be read, and if signing in disconnects your trading wallet the app now tells you. A "0 GRAM" proposal in chat is no longer treated as a price, and an expired offer or deal card now says the GRAM or deposits are not yet returned.</li>
+        <li><b>Eight-AI cross-check, Terms &amp; Privacy.</b> The app's privacy page now names everything our server keeps when you use it (the deal chat, and also new-listing alerts and the daily recap), says that blocking the bot removes alert settings only the next time the bot tries to send you one, not at once, and lists the market copy kept on your device. Gift and wallet privacy notes can no longer show for the wrong item or wallet, and a gift's warning in Sell is checked again when its collection loads late.</li>
+        <li><b>Eight-AI cross-check, My trades and the record.</b> The on-chain record no longer counts a sale as delivered when the item can't be read, a private deal opened from someone else's link is shown for viewing only (never as your purchase), buttons that need a network read now say "Nothing was sent" when it fails instead of doing nothing, and the alerts button says "Recap" when only the daily recap is on.</li>
+        <li><b>Eight-AI cross-check, the Sell screens.</b> The second signature of a new listing now locks your item only into the listing you just made, a .ton domain whose renewal state can't be read can't be listed until a retry reads it, an unknown Telegram top-up is shown as unknown rather than zero, the note about a gift's public page can't be skipped while it loads, and My trades no longer mixes in answers about a wallet you switched away from.</li>
+        <li><b>Eight-AI cross-check, the sign sheet.</b> "Twinseal-verified" on the check-before-you-sign sheet now needs an explicit confirmation from the item's collection, every sheet shows the full address your wallet sends to, a double tap can't open two wallet requests, a late confirmation still shows, and a listing check that failed on a busy network is tried again instead of keeping Buy off.</li>
+      </ul></li>
+      <li><time datetime="2026-12-14">14 Dec 2026</time><ul>
+        <li><b>Eight-AI cross-check, more fixes.</b> New-listing alerts and the daily sales recap no longer skip listings on a busy day, one unreadable trade can no longer stop the trade counter or the recap, a plain repeat of a chat report no longer costs the server extra work, and the free .ton check now makes sure a domain's name really belongs to the item it shows, no longer shows an ended auction as running, keeps its answer pages out of search engines, asks TON DNS first which item holds a name, labels confirmed copies as copies, keeps its fair-use limit even if its database is down, and spaces out its blockchain requests when many checks arrive at once. In the app, a lost wallet connection never says "Nothing was sent", the market no longer quietly leaves out older trades, hidden characters are removed from item names, test copies of the app can no longer send trades, Telegram-looking names ("@name") and .ton names are only trusted once Telegram's or TON DNS's own collection confirms the item, after you send, the app confirms the exact message you signed, the .ton renewal check refuses to let a buyer pay on any unreadable date, the market copy saved on your device can no longer make the app skip trades, and more kinds of invisible characters are removed from names. In Make an offer, a slow search can no longer swap the item under your price, and an item page shows old data as old, with Buy off.</li>
+      </ul></li>
+      <li><time datetime="2026-12-13">13 Dec 2026</time><ul>
+        <li><b>Eight-AI cross-check (in progress).</b> Seven AIs and Claude are reading all the code line by line. Fixed so far: moving old chat messages into locked chat can never wipe one it couldn't read, locked chat's rules hold even for two messages sent at the same moment, oversized requests are cut off sooner, and the bot's /stop always works.</li>
+        <li><b>Whole-system review, part 1.</b> Everything new since the chat review was read again, with the contracts and the helper bot. Three things fixed, each with a test; an eight-AI cross-check follows.</li>
+        <li><b>Whole-system review, part 2.</b> Offers show an item as verified only when its collection confirms it. Selling locks your item only into the listing you just made, with its price shown. Chat's Start escrow ignores flagged or last-second price changes. The .ton check asks TON DNS itself before saying "official".</li>
+        <li><b>.ton sellers reminded to renew.</b> A listing can't renew a domain for you. From 90 days before its yearly renewal, My trades asks you to cancel and list again, so you can renew it in time.</li>
+        <li><b>Fair use of the .ton check.</b> A limit on fresh lookups keeps the free check working for everyone. Still no names or visitors stored.</li>
+      </ul></li>
       <li><time datetime="2026-12-12">12 Dec 2026</time><ul>
-        <li><b>.ton domains with a renewal check.</b> Only the official TON DNS collection. Buying is turned off when a domain's yearly renewal is less than 60 days away, checked again right before you pay.</li>
-        <li><b>Privacy warnings in deal chat.</b> Before you sell a gift whose public page says who gave it, the app shows that line and asks you to confirm. Chats also tells you if your wallet holds something that can point to you.</li>
+        <li><b>Free .ton check against fakes.</b> <a href="/check">Type a .ton name</a> to see on-chain facts: is it from the official collection, who holds it, past transfers and the renewal date. Look-alike NFTs are labelled. It never says a deal is safe.</li>
       </ul></li>
       <li><time datetime="2026-12-11">11 Dec 2026</time><ul>
+        <li><b>.ton domains with a renewal check.</b> Only the official TON DNS collection. Buying is turned off when a domain's yearly renewal is less than 60 days away, checked again right before you pay.</li>
+        <li><b>Privacy warnings in deal chat.</b> Before you sell a gift whose public page says who gave it, the app shows that line and asks you to confirm. Chats also tells you if your wallet holds something that can point to you.</li>
         <li><b>Deal chat reviewed line by line.</b> Five AIs argued over the chat server until all agreed: 30 problems found and fixed, each with a test. Chat can't move GRAM or items.</li>
         <li><b>Free scanners on every change.</b> Eight scanners check the chat, the app, the helper bot, the website and every past commit. No new problems found.</li>
         <li><b>Gifts only after on-chain checks.</b> Each of the 95 gift collections passed six checks, such as "nobody can edit the items". One was held back.</li>
@@ -161,7 +216,7 @@
       </ul></li>
     </ol>
     <p class="hint">Scroll inside the list for older days.</p>
-    <p class="more"><a href="https://github.com/dwugamess-lab/ton-escrow/blob/main/docs/SECURITY_REVIEW.md#security-updates">The full log, with details ↗</a></p>
+    <p class="more"><a href="https://github.com/twinseal-app/ton-escrow/blob/main/docs/SECURITY_REVIEW.md#security-updates">The full log, with details ↗</a></p>
   </div>
 </section>
 
@@ -177,9 +232,11 @@
       <details><summary>What can I trade?</summary><p>Telegram usernames, anonymous +888 numbers, 95 collections of Telegram gifts (gifts must be minted to your TON wallet first) and .ton domains (buying is turned off when a domain's yearly renewal is less than 60 days away; every sale renews it for a year). More collections later, but only if their items can't be changed after you buy them.</p></details>
       <details><summary>Why the 500 GRAM limit?</summary><p>Twinseal is new and not professionally audited. The limit keeps any mistake small. It goes up only after an audit.</p></details>
       <details><summary>What if Twinseal disappears?</summary><p>Each trade lives in its own contract on the blockchain, not on our servers. Cancelling and refunding are messages from your wallet straight to that contract, though without our app this needs some technical help.</p></details>
-      <details><summary>I found a bug. What do I do?</summary><p>Please don't post it publicly. Use the private form on the <a href="https://github.com/dwugamess-lab/ton-escrow/blob/main/docs/BUG_BOUNTY.md">bug bounty</a> page. Reward amounts are not set yet; valid reports are credited.</p></details>
-      <details><summary>Who can read my deal chat?</summary><p>Only you and the other side of the trade see it in the app. They see your wallet address, never your Telegram name, @username or photo. But your wallet is public: a Telegram username, +888 number, .ton name or "Gifted by" gift in it can point to you, so use a separate wallet for more privacy. Chat is not end-to-end encrypted, so our server could technically read it. Never share recovery words or send GRAM outside a Twinseal trade.</p></details>
+      <details><summary>How do I know a .ton domain is real?</summary><p>Use our free <a href="/check">.ton check</a>: type the name and it shows, straight from the blockchain, whether the item is in the official TON DNS collection, who holds it, its past transfers and when it must be renewed. Anyone can make a look-alike NFT called "something.ton", and the check labels those. It does not prove that the seller or the deal is safe.</p></details>
+      <details><summary>I found a bug. What do I do?</summary><p>Please don't post it publicly. Use the private form on the <a href="https://github.com/twinseal-app/ton-escrow/blob/main/docs/BUG_BOUNTY.md">bug bounty</a> page. Reward amounts are not set yet; valid reports are credited.</p></details>
+      <details><summary>Who can read my deal chat?</summary><p>Only you and the other side of the trade see it in the app. They see your wallet address, never your Telegram name, @username or photo. But your wallet is public: a Telegram username, +888 number, .ton name or "Gifted by" gift in it can point to you, so use a separate wallet for more privacy. Once you both turn on locked chat with your wallets, new messages are end-to-end encrypted: only your devices can read them, not our server (not independently audited yet). Before that, our server could technically read the chat. Never share recovery words or send GRAM outside a Twinseal trade.</p></details>
       <details class="scam"><summary>Someone says they're Twinseal support.</summary><p>That's a scammer. We never message first, Twinseal staff never appear in your deal chat, and we never ask for recovery words. Only @TwinsealBot is ours.</p></details>
+      <details class="scam"><summary>Someone asks me to send my item to an escrow address.</summary><p>Don't. Never send an item or GRAM by hand to an address someone gives you, not even one they say is a Twinseal escrow. In Twinseal, items and GRAM only move from your own app screen, into a trade the app has checked, after you confirm in your wallet.</p></details>
     </div>
   </div>
 </section>
@@ -199,8 +256,8 @@
       <a class="logo" href="#top"><svg viewBox="0 0 100 100" aria-hidden="true"><path d="M15 14h26v15h-11v42h11v15H18a3 3 0 0 1-3-3z"/><path d="M85 14H59v15h11v42H59v15h23a3 3 0 0 0 3-3z"/><rect x="40" y="40" width="20" height="20" rx="2" transform="rotate(45 50 50)"/></svg>Twinseal</a>
       <p class="fnote">Only @TwinsealBot is ours. We never message you first. This website has no trackers, no cookies and no scripts. We count visits on our own server and keep only daily totals.</p>
     </div>
-    <div><h4>Verify</h4><ul><li><a href="https://github.com/dwugamess-lab/ton-escrow">Code on GitHub</a></li><li><a href="https://github.com/dwugamess-lab/ton-escrow/blob/main/docs/SECURITY_REVIEW.md">Security summary</a></li><li><a href="#updates">Security updates</a></li><li><a href="https://tonviewer.com/EQB6U6IYcHaIbNFuFxgKVf2DTDhl-bEpk9akSyo69K0ni9W3">Registry on Tonviewer</a></li><li><a href="https://github.com/dwugamess-lab/ton-escrow/blob/main/docs/BUG_BOUNTY.md">Bug bounty</a></li></ul></div>
-    <div><h4>Twinseal</h4><ul><li><a href="https://t.me/TwinsealBot">@TwinsealBot</a></li><li><a href="https://twinseal.pages.dev">The app</a></li><li><a href="https://x.com/TwinsealApp">X @TwinsealApp</a></li><li><a href="https://twinseal.pages.dev/?page=terms">Terms &amp; Privacy</a></li></ul></div>
+    <div><h4>Verify</h4><ul><li><a href="https://github.com/twinseal-app/ton-escrow">Code on GitHub</a></li><li><a href="https://github.com/twinseal-app/ton-escrow/blob/main/LICENSE">Code license</a></li><li><a href="https://github.com/twinseal-app/ton-escrow/blob/main/docs/SECURITY_REVIEW.md">Security summary</a></li><li><a href="#updates">Security updates</a></li><li><a href="/check">Check a .ton domain</a></li><li><a href="https://tonviewer.com/EQDugWPoiq-v9bxWJF_0c-GZlWRBJenA26Tv4iMd8oH5P5u0">Registry on Tonviewer</a></li><li><a href="https://github.com/twinseal-app/ton-escrow/blob/main/docs/BUG_BOUNTY.md">Bug bounty</a></li></ul></div>
+    <div><h4>Twinseal</h4><ul><li><a href="https://t.me/TwinsealBot">@TwinsealBot</a></li><li><a href="https://app.twinseal.app">The app</a></li><li><a href="https://x.com/TwinsealApp">X @TwinsealApp</a></li><li><a href="https://app.twinseal.app/?page=terms">Terms &amp; Privacy</a></li></ul></div>
   </div>
 </footer>
 <div class="dock"><span><b>Only @TwinsealBot</b> is ours</span><a class="btn b1" href="https://t.me/TwinsealBot">Open in Telegram</a></div>

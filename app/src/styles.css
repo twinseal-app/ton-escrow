@@ -5,7 +5,9 @@
     --bg2: var(--tg-theme-secondary-bg-color, #1d2733);
     --card: var(--tg-theme-section-bg-color, #232e3c);
     --text: var(--tg-theme-text-color, #f0f3f6);
-    --muted: var(--tg-theme-hint-color, #8b9bab);
+    /* Telegram's own hint colour is often too faint to read (e.g. #999 on white is 2.5:1),
+       so it is blended 30% towards the text colour to reach at least 4.5:1. */
+    --muted: color-mix(in srgb, var(--tg-theme-hint-color, #8b9bab) 70%, var(--text));
     --muted2: #c4ced8;
     --accent: var(--tg-theme-button-color, #2f6ea5);
     --accent-text: var(--tg-theme-button-text-color, #ffffff);
@@ -18,12 +20,12 @@
     --goodbg: #1f3a2a;
     --bluebg: #1d3247;
 }
-@media (prefers-color-scheme: light) {
-    :root:not([data-theme='dark']) {
+/* Light colours follow Telegram's own theme (data-theme is set in theme.ts), not the
+   device's setting: Telegram can be dark on a device set to light, and the other way round. */
+:root[data-theme='light'] {
         --bg: var(--tg-theme-bg-color, #ffffff); --bg2: var(--tg-theme-secondary-bg-color, #f1f3f5); --card: var(--tg-theme-section-bg-color, #f4f6f8);
-        --text: var(--tg-theme-text-color, #111418); --muted: var(--tg-theme-hint-color, #5f6b78); --muted2: #3d4652; --link: var(--tg-theme-link-color, #1f6fb8);
+        --text: var(--tg-theme-text-color, #111418); --muted: color-mix(in srgb, var(--tg-theme-hint-color, #5f6b78) 70%, var(--text)); --muted2: #3d4652; --link: var(--tg-theme-link-color, #1f6fb8);
         --line: #dde3e9; --ok: #1d7a3a; --warn: #9a5b00; --warnbg: #fff4e0; --warntext: #5a3c08; --goodbg: #e6f5ea; --bluebg: #e4f0fb;
-    }
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif; -webkit-tap-highlight-color: transparent; }
@@ -112,6 +114,9 @@ header.top { position: sticky; top: 0; z-index: 5; background: var(--bg); paddin
 /* sheets */
 .modal { position: fixed; inset: 0; z-index: 20; background: rgba(0, 0, 0, .55); display: flex; align-items: flex-end; justify-content: center; }
 .sheet { width: 100%; max-width: 560px; max-height: 92vh; overflow-y: auto; background: var(--bg2); border-radius: 20px 20px 0 0; padding: 16px 16px calc(20px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 12px; }
+/* A tall sheet scrolls instead of squeezing its parts: without this, a long button label ("Yes, create the listing
+   for samsunggalaxy.ton") spilled out of its button on phones (owner's test sale, 20 Dec 2026). */
+.sheet > * { flex-shrink: 0; }
 .grab { width: 40px; height: 4px; border-radius: 2px; background: #4a5868; align-self: center; }
 
 /* picker */
@@ -214,7 +219,7 @@ header { justify-content: space-between; margin-bottom: 8px; }
 .stopcard { margin-top: 8px; border-radius: 16px; background: #3a1e22; border: 1px solid #b5484f; color: #f2d7d9; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
 .stoptitle { display: flex; gap: 8px; align-items: center; font-weight: 700; font-size: 15px; color: #ffb3b8; }
 .stopcard .muted2 { color: #c4ced8; }
-@media (prefers-color-scheme: light) { .stopcard { background: #fdecee; border-color: #d9737a; color: #5a1a20; } .stoptitle { color: #a3242d; } .stopcard .muted2 { color: #5a3a3e; } }
+[data-theme='light'] .stopcard { background: #fdecee; border-color: #d9737a; color: #5a1a20; } [data-theme='light'] .stoptitle { color: #a3242d; } [data-theme='light'] .stopcard .muted2 { color: #5a3a3e; }
 .chainstatus { padding: 6px 2px 0; font-size: 12px; }
 .escrowbar .link { padding: 0; }
 
@@ -283,9 +288,70 @@ header { justify-content: space-between; margin-bottom: 8px; }
 @media (prefers-reduced-motion: reduce) { .chatfeed > *, .stopcard, .chaincard, .proposal, .escrowbar { animation: none; } .iconbtn, .escrowbar .btn { transition: none; } }
 .privnote { border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent); } .privnote ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
 
-/* Long names (e.g. long .ton domains, +888 numbers, long @usernames) must never run over the label next to them:
-   names break onto the next line, and the collection label can shrink and wrap on the right. */
-.grow, .lname, .prow > span, .row > .row b { overflow-wrap: anywhere; word-break: break-word; }
-.prow > .small { flex: 0 1 auto; max-width: 42%; text-align: right; }
-.row > .row { min-width: 0; flex: 0 1 auto; }
-.row > .row ~ b, .row > .row ~ .pill { flex: none; }
+/* Long names (e.g. long .ton domains, +888 numbers, long @usernames) must never run over what sits next to them:
+   only a name that cannot fit the row at all breaks onto a second line. */
+.grow, .lname, .row > .row b { overflow-wrap: anywhere; word-break: break-word; }
+/* Name first: in My trades and Record, when a name and its badge or price don't fit on one line,
+   the badge or price moves to its own line on the right, so the name gets the full width. */
+.row > .row { min-width: 0; flex: 1 1 auto; justify-content: flex-start; }
+.row > .row ~ b, .row > .row ~ .pill { flex: none; margin-left: auto; }
+.trade > .row:first-child { flex-wrap: wrap; row-gap: 4px; }
+/* Market: the card sizes itself by the name alone (the line under it doesn't count); when the name and
+   price don't fit side by side, the price moves to its own line on the right. */
+.lcard { flex-wrap: wrap; row-gap: 2px; }
+.lcard > .grow { flex: 1 1 auto; max-width: calc(100% - 52px); } .lcard > .pic + .grow { max-width: calc(100% - 76px); }
+.lcard > .grow > .lname { display: block; }
+.lcard > b { flex: none; margin-left: auto; }
+.lsub { display: block; contain: inline-size; }
+
+/* Locked (end-to-end encrypted) chat, item 60 */
+.pill.lockpill { color: var(--ok); display: inline-flex; align-items: center; gap: 3px; margin-left: 6px; }
+.pill.lockpill svg { width: 11px; height: 11px; }
+.lockcard { align-self: stretch; margin: 6px 0; border-radius: 16px; background: var(--bg2); border: 1px solid var(--line, rgba(127,127,127,.3)); padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; line-height: 1.45; }
+.lockcard .btn { margin-top: 2px; }
+.sysline.keyline { color: var(--warn); }
+.bubble.waitingb { opacity: .75; border: 1px dashed #9db8d3; }
+.bubble.lockedprob { background: none; border: 1px dashed var(--warn); color: var(--warn); }
+.bubble.lockedprob .btime { color: var(--muted); }
+.lockcard.warncard { border-color: var(--warn); color: var(--warn); }
+.lockcard.warncard div { color: var(--text, inherit); }
+
+/* Locked chat devices (item 61) */
+.paircode { font: 600 28px/1.2 var(--mono, ui-monospace, monospace); letter-spacing: .12em; margin: 6px 0; font-variant-numeric: tabular-nums; }
+.paircode.inline { font-size: 16px; margin: 0 0 0 4px; letter-spacing: .08em; }
+.codein { font: 600 22px/1.2 var(--mono, ui-monospace, monospace); letter-spacing: .2em; text-align: center; margin: 8px 0; font-variant-numeric: tabular-nums; }
+.devlist { list-style: none; margin: 8px 0; padding: 0; }
+.devrow { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line, rgba(127,127,127,.2)); }
+.devrow:first-child { border-top: 0; }
+.devmain { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.devrow .ghost { flex: none; width: auto; min-width: 0; padding: 8px 14px; margin: 0; }
+.devmain b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Report: share locked messages (item 63) */
+.checkrow { display: flex; gap: 10px; align-items: flex-start; margin: 10px 0; line-height: 1.4; }
+.checkrow input { margin-top: 3px; width: 18px; height: 18px; flex: none; accent-color: var(--accent); }
+
+/* Backup code (item 65) */
+.restorecode { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.restorecode input { font: 500 16px/1.3 var(--mono, ui-monospace, monospace); letter-spacing: .04em; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line, rgba(127,127,127,.35)); background: transparent; color: var(--text); width: 100%; box-sizing: border-box; }
+.okc { color: var(--ok, #2e9d5b); }
+.backupcode { font: 600 18px/1.4 var(--mono, ui-monospace, monospace); letter-spacing: .06em; padding: 10px 12px; border-radius: 10px; border: 1px dashed var(--line, rgba(127,127,127,.5)); text-align: center; word-break: break-all; user-select: all; }
+.lockcard .muted2 .link { min-height: 32px; padding: 0; }
+
+/* Older messages from before end-to-end encryption (item 64): plain, separate, never bubbles */
+.oldersec { border: 1px dashed var(--line, rgba(127,127,127,.4)); border-radius: 12px; margin: 6px 0 10px; }
+.olderhead { width: 100%; text-align: left; background: none; border: 0; color: var(--text); font-weight: 600; font-size: 14px; padding: 10px 12px; min-height: 44px; }
+.olderbody { padding: 0 12px 10px; display: flex; flex-direction: column; gap: 8px; }
+.olderrow { display: flex; flex-direction: column; gap: 2px; border-top: 1px solid var(--line, rgba(127,127,127,.2)); padding-top: 6px; }
+.olderrow .btext { white-space: pre-wrap; word-break: break-word; }
+.lostdev { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+/* Loading placeholders (first open on a device): grey shapes of the real listing cards. */
+.skel { pointer-events: none; }
+.stack.tight { gap: 8px; }
+.skbox, .skline { display: block; background: color-mix(in srgb, var(--muted) 22%, transparent); border-radius: 8px; animation: skpulse 1.4s ease-in-out infinite; }
+.skbox { width: 64px; height: 64px; flex: none; border-radius: 12px; }
+.skline { height: 12px; width: 60%; }
+.skline.short { width: 35%; }
+.skline.price { width: 64px; height: 16px; flex: none; }
+@keyframes skpulse { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .skbox, .skline { animation: none; } }

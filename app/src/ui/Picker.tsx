@@ -12,10 +12,10 @@ const BIG = 50;
 
 type Group = { key: string; label: string; vetted: boolean; items: OwnedNft[] };
 
-export function NftPicker({ me, value, onPick }: { me: string; value: string; onPick: (n: OwnedNft) => void }) {
+export function NftPicker({ me, value, onPick, paste }: { me: string; value: string; onPick: (n: OwnedNft) => void; paste?: boolean }) {
     const [list, setList] = useState<OwnedNft[] | null>(null);
     const [failed, setFailed] = useState(false);
-    const saved = (() => { try { return JSON.parse(localStorage.getItem('twinseal.picker') || '{}'); } catch { return {}; } })();
+    const saved = (() => { try { return JSON.parse(localStorage.getItem('twinseal.picker') || '{}') ?? {}; } catch { return {}; } })();
     const [view, setView] = useState<'tiles' | 'list'>(saved.view === 'list' ? 'list' : 'tiles');
     const [desc, setDesc] = useState(false);
     const [q, setQ] = useState('');
@@ -27,7 +27,7 @@ export function NftPicker({ me, value, onPick }: { me: string; value: string; on
         setList(null); setFailed(false);
         if (!me) return;
         let live = true;
-        ownedNfts(Address.parse(me)).then((l) => { if (live) setList(l); }).catch(() => { if (live) setFailed(true); });
+        ownedNfts(Address.parse(me), 500, (first) => { if (live) setList(first); }).then((l) => { if (live) setList(l); }).catch(() => { if (live) setFailed(true); });
         return () => { live = false; };
     }, [me, attempt]);
 
@@ -48,7 +48,7 @@ export function NftPicker({ me, value, onPick }: { me: string; value: string; on
     if (!me) return <p className="muted small">Connect your wallet to see your items.</p>;
     if (failed) return (
         <div className="stack">
-            <p className="muted small">Couldn't load your items: the network data service is busy. Try again in a moment, or paste the item's address below.</p>
+            <p className="muted small">Couldn't load your items: the network data service is busy. Try again in a moment{paste ? ", or paste the item's address below" : ''}.</p>
             <button className="ghost" onClick={() => setAttempt((a) => a + 1)}>Try again</button>
         </div>
     );
@@ -66,7 +66,7 @@ export function NftPicker({ me, value, onPick }: { me: string; value: string; on
         const on = !!sel && sel.equals(n.address);
         return view === 'tiles'
             ? <button key={n.address.toString()} className={'ptile' + (on ? ' on' : '')} aria-pressed={on} onClick={() => onPick(n)}>{n.name}</button>
-            : <button key={n.address.toString()} className={'prow' + (on ? ' on' : '')} aria-pressed={on} onClick={() => onPick(n)}><Monogram name={n.name} size={32} picSize={52} nft={n.address} /><span className="grow">{n.name}</span><span className="small muted">{n.group.label}</span></button>;
+            : <button key={n.address.toString()} className={'prow' + (on ? ' on' : '')} aria-pressed={on} onClick={() => onPick(n)}><Monogram name={n.name} size={32} picSize={52} nft={n.address} /><span className="grow">{n.name}</span></button>;
     };
     const body = (g: Group) => {
         const expanded = open[g.key] || searching;
@@ -107,7 +107,7 @@ export function NftPicker({ me, value, onPick }: { me: string; value: string; on
             {!groups.length && <p className="muted small">Nothing matches “{q}”.</p>}
             {vetted.map((g) => (
                 <section key={g.key} className="pgroup">
-                    <div className={'phead' + (open[g.key] && g.items.length > BIG ? ' sticky' : '')}><b>{g.label} <span className="muted">{g.items.length}</span></b><span className="small ok">✓ Twinseal-verified</span></div>
+                    <div className={'phead' + (open[g.key] && g.items.length > BIG ? ' sticky' : '')}><b>{g.label} <span className="muted">{g.items.length}</span></b><span className="small ok">✓ Known collection · each item is checked when picked</span></div>
                     {body(g)}
                 </section>
             ))}

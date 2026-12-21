@@ -1,24 +1,26 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Address, fromNano } from '@ton/core';
 import { TonConnectButton, useTonAddress, useTonConnectUI } from '@tonconnect/ui-react';
-import { DEPLOY_OWNER, DEPLOY_FEE_WALLET, BETA_CAP_TEXT, RETIRED_REGISTRIES, REGISTRY, NETWORK, APP_NAME, BOT_USERNAME, CHAIN_ID, CHAT_API } from './config';
+import { DEPLOY_OWNER, DEPLOY_FEE_WALLET, BETA_CAP_TEXT, RETIRED_REGISTRIES, LEGACY_REGISTRIES, registryVersion, REGISTRY, NETWORK, APP_NAME, BOT_USERNAME, CHAIN_ID, CHAT_API, E2EE_ON, TEST_COPY, TEST_COPY_TEXT } from './config';
 import {
-    scanRegistry, readState, readVerified, expectedAddress, nftData, TxMessage,
+    scanRegistry, readState, type Child, type ScanGap, knownLabels, seedLabels, readVerified, expectedAddress, TxMessage,
     txPauseRegistry, txSetMaxPrice, registryConfig, parseGram, setLiveCap, txSetFees, txSetPausedCurrent, txSetCollection, POST_BETA_FEES, TG_USERNAMES, TG_NUMBERS, collectionTerms, deployRegistryMessage, isDeployed,
     ton, pct,
-    resolveTelegramName, telegramNameKind,
+    resolveTelegramName, telegramNameKind, confirmedCollection,
 } from './chain';
 import { Item, StatusCard, nameOf, useNames, useSend } from './ui/common';
 import { RecordPage, useRecord } from './ui/Record';
-import { ItemPage, Market, OfferForm, useChecks } from './ui/Market';
+import { ItemPage, Market, MarketSkeleton, OfferForm, useChecks } from './ui/Market';
 import { PrivateDealForm, SellFlow, cancelListingMsg, lockMsg } from './ui/Sell';
 import { MyTrades, useMyTrades } from './ui/MyTrades';
-import { loadErrorText } from './errors';
+import { classifySendError, loadErrorText } from './errors';
 import { useTgBack } from './tg';
 import { Footer, TermsPage } from './ui/Terms';
 import { knownCollectionName } from './config';
 import { ChatList, ChatScreen, StartEscrow, chatConfigured, useChatList, useChatOn } from './ui/Chat';
 import { chatIdFromStart, escrowPrefill, itemFromStart } from './chatCore';
+import { cacheKey, decodeSnapshot, encodeSnapshot } from './marketCache';
+import { RescueSection } from './ui/Rescue';
 
 type Tab = 'market' | 'sell' | 'trades';
 
@@ -84,11 +86,14 @@ function useSender() {
         if (!pending) return;
         const m = pending;
         setPending(null);
+        if (TEST_COPY) { setStatus(TEST_COPY_TEXT); return; }
         try {
             await tc.sendTransaction({ network: CHAIN_ID, validUntil: Math.floor(Date.now() / 1000) + 300, messages: [{ address: m.address, amount: m.amount, payload: m.payload, stateInit: m.stateInit }] });
             setStatus('Sent. It usually confirms in 5 to 15 seconds; refresh to see the change.');
-        } catch (e: any) {
-            setStatus('Not sent: ' + (e?.message ?? 'cancelled'));
+        } catch (e) {
+            // Never "Not sent" for an error that may come after signing (8-AI review, part 12).
+            const o = classifySendError(e);
+            setStatus(o.title + '. ' + o.text);
         }
     };
     const modal = pending && (
@@ -165,11 +170,12 @@ function OwnerPage() {
     const act = (m: TxMessage) => { if (multisigOwner) setOrder(m); else sender.request(m); };
     const canAct = multisigOwner || isOwner;
     const send = async (msgs: TxMessage[], done: string) => {
+        if (TEST_COPY) { setStatus(TEST_COPY_TEXT); return; }
         try {
             await tc.sendTransaction({ network: CHAIN_ID, validUntil: Math.floor(Date.now() / 1000) + 300,
                 messages: msgs.map((m) => ({ address: m.address, amount: m.amount, payload: m.payload })) });
             setStatus(done);
-        } catch (e: any) { setStatus('Not sent: ' + (e?.message ?? 'cancelled')); }
+        } catch (e) { const o = classifySendError(e); setStatus(o.title + '. ' + o.text); }
     };
     const parsedCap = parseGram(newCap);
     const capNano: bigint | null = typeof parsedCap === 'string' ? null : parsedCap;
@@ -177,11 +183,16 @@ function OwnerPage() {
     return (
         <div className="app">
             <header className="row"><b>{APP_NAME} owner page</b>{!multisigOwner && <TonConnectButton />}</header>
+            <div className="warnc small">Team-only page. Buyers and sellers never need it. If someone sent you this link, close it and open {APP_NAME} from @{BOT_USERNAME || 'TwinsealBot'} instead.</div>
             <p className="muted">Registry: <code className="addr">{REGISTRY?.toString({ testOnly: NETWORK === 'testnet' })}</code></p>
             <p className="muted">Owner: <code className="addr">{owner ? owner.toString({ testOnly: NETWORK === 'testnet' }) : '…'}</code>{multisigOwner ? ' (2-of-3 multisig)' : ''}</p>
             {cfg && <p className="muted">Fee wallet: <code className="addr">{cfg.feeWallet.toString({ testOnly: NETWORK === 'testnet', bounceable: false })}</code></p>}
             {cfg && <p>Now: listings/offers fee <b>{pct(cfg.defaultFeeBps)}</b>, deals fee <b>{pct(cfg.otcFeeBps)}</b> (min {ton(cfg.otcMinFee)} GRAM), cap <b>{cap === 0n ? 'none' : `${ton(cap!)} GRAM`}</b>, {cfg.paused ? <b>PAUSED</b> : 'open'}.{names && <> Usernames <b>{pct(names.user)}</b>, numbers <b>{pct(names.num)}</b>.</>} <button className="link" onClick={load}>Reload</button></p>}
             {!multisigOwner && me && owner && !isOwner && <div className="warn">The connected wallet is not the owner. The contracts will reject anything it sends.</div>}
+            {/* The chain is the truth, but if it ever differs from the owner and fee wallet this build
+                was made for, say so before anyone prepares an order (8-AI review, part 14). */}
+            {cfg && DEPLOY_OWNER && !cfg.owner.equals(DEPLOY_OWNER) && <div className="warn">The registry's owner on the chain is not the owner this app was built for ({DEPLOY_OWNER.toString()}). Do not sign anything until you know why.</div>}
+            {cfg && DEPLOY_FEE_WALLET && !cfg.feeWallet.equals(DEPLOY_FEE_WALLET) && <div className="warn">The registry's fee wallet on the chain is not the one this app was built for ({DEPLOY_FEE_WALLET.toString({ bounceable: false })}). Do not sign anything until you know why.</div>}
 
             <h3>1. Per-trade price cap</h3>
             <div className="row"><input placeholder="New cap, e.g. 1000 (0 = no cap)" value={newCap} onChange={(e) => setNewCap(e.target.value)} inputMode="decimal" /> GRAM</div>
@@ -206,8 +217,9 @@ function OwnerPage() {
                 {list.map((a) => <p key={a.toString()}><code className="addr">{a.toString({ testOnly: NETWORK === 'testnet' })}</code></p>)}
                 {multisigOwner
                     ? list.map((a) => <button key={'p' + a.toString()} className="ghost" onClick={() => setOrder({ ...txPauseRegistry(a), summary: `PAUSE the retired registry ${a.toString()}: it takes no new trades.` })}>Prepare: pause {a.toString().slice(0, 8)}…</button>)
-                    : <button disabled={!isOwner} onClick={() => send(list.map(txPauseRegistry), 'Sent. Give it about 30 seconds to confirm.')}>Pause all in wallet</button>}
+                    : <button disabled={!isOwner} onClick={() => send(list.map((a) => txPauseRegistry(a)), 'Sent. Give it about 30 seconds to confirm.')}>Pause all in wallet</button>}
             </>}
+            <RescueSection act={act} canAct={canAct} />
             {order && <MultisigFields m={order} />}
             {!multisigOwner && !me && <p className="muted">Connect the owner wallet to enable the buttons.</p>}
             {status && <div className="note">{status}</div>}
@@ -235,6 +247,7 @@ function DeployPage() {
     return (
         <div className="app">
             <header className="row"><b>{APP_NAME}: deploy the {NETWORK} registry</b><TonConnectButton /></header>
+            <div className="warnc small">Team-only page. Buyers and sellers never need it. If someone sent you this link, close it and open {APP_NAME} from @{BOT_USERNAME || 'TwinsealBot'} instead.</div>
             <p>Registry: <code className="addr">{REGISTRY?.toString()}</code></p>
             <p>Owner (2-of-3 multisig): <code className="addr">{DEPLOY_OWNER?.toString() ?? 'not set'}</code></p>
             <p>Fee wallet: <code className="addr">{DEPLOY_FEE_WALLET?.toString({ bounceable: false }) ?? 'not set'}</code></p>
@@ -277,11 +290,13 @@ function TrustSheet({ onClose, onTerms }: { onClose: () => void; onTerms: () => 
                     <div className="trow stackrow"><span>Who holds your item</span><span>Its own escrow contract, never Twinseal</span></div>
                 </div>
                 <b>What we have done</b>
-                <div className="small muted2">Escrow contracts: automated security scanners; hundreds of random test trades, including mistakes and attacks, checked by computer (fuzz testing); and five AI-assisted code reviews (Claude, ChatGPT, Gemini, Grok, DeepSeek).</div>
-                {CHAT_API && <div className="small muted2">Deal chat: a line-by-line review of the chat server, argued over by the same five AIs until all of them agreed (30 problems found and fixed, each with a test), then nine free security scanners, which found no new problems in the chat code. Chat can never move GRAM or items.</div>}
+                <div className="small muted2">Escrow contracts: automated security scanners; hundreds of random test trades, including mistakes and attacks, checked by computer (fuzz testing); and AI-assisted code reviews.</div>
+                <div className="small muted2">Whole app (Dec 2026): eight AIs (Claude, ChatGPT, Gemini, Grok, DeepSeek, Perplexity, Mistral, Meta AI) read every line of the contracts, this app, the chat server, the website, the helper bot and the GitHub jobs, then checked how the parts work together, and argued until all eight agreed. Fixes come with tests.</div>
+                {CHAT_API && <div className="small muted2">Deal chat: a line-by-line review of the chat server, argued over by five AIs until all of them agreed (30 problems found and fixed, each with a test), then nine free security scanners, which found no new problems in the chat code. Chat can never move GRAM or items.</div>}
+                {CHAT_API && E2EE_ON && <div className="small muted2">Locked chat (end-to-end encrypted): tested on Android phones, an iPhone, Telegram Web and Telegram Desktop with two wallet apps, then read line by line by eight AIs until all agreed. Not independently audited yet. Your devices keep the keys to your whole chat history on purpose, so a chat can serve as evidence in a dispute: anyone who gets into one of your devices can read past locked messages too.</div>}
                 <div className="small muted2">These reduce risk, but they are not a professional audit. A professional audit is planned before the beta limits go up.</div>
-                <a href="https://github.com/dwugamess-lab/ton-escrow/blob/main/docs/SECURITY_REVIEW.md" target="_blank" rel="noreferrer">Read the security summary</a>
-                <a href="https://github.com/dwugamess-lab/ton-escrow/blob/main/docs/SECURITY_REVIEW.md#security-updates" target="_blank" rel="noreferrer">See what we improved, day by day</a>
+                <a href="https://github.com/twinseal-app/ton-escrow/blob/main/docs/SECURITY_REVIEW.md" target="_blank" rel="noreferrer">Read the security summary</a>
+                <a href="https://github.com/twinseal-app/ton-escrow/blob/main/docs/SECURITY_REVIEW.md#security-updates" target="_blank" rel="noreferrer">See what we improved, day by day</a>
                 <b>Twinseal-verified means</b>
                 <div className="small muted2">The item cannot be changed by its creator and comes from a known issuer (Telegram). We checked the collection. Others show as unverified.</div>
                 <div className="small muted2">Only use @{BOT_USERNAME || 'TwinsealBot'}. We never DM you first and never ask for your recovery words.</div>
@@ -295,33 +310,44 @@ function TrustSheet({ onClose, onTerms }: { onClose: () => void; onTerms: () => 
 function AnyOffer({ send, onBack, initial, price }: { send: (m: TxMessage) => void; onBack: () => void; initial?: string; price?: string }) {
     const [a, setA] = useState(initial ?? '');
     const [busy, setBusy] = useState(false);
-    const [found, setFound] = useState<{ nft: Address; collection: Address } | null>(null);
+    const [found, setFound] = useState<{ nft: Address; collection: Address; verified: boolean } | null>(null);
     const [err, setErr] = useState('');
     const names = useNames(found ? [found.nft] : []);
+    // Only the newest lookup may fill the form: a slow answer for an earlier search must not
+    // put a different item under the price typed for this one (AI review, part 15).
+    const lookupId = useRef(0);
     const look = async (text = a) => {
+        const id = ++lookupId.current;
+        const mine = () => id === lookupId.current;
         setErr(''); setFound(null); setBusy(true);
         try {
             const nft = parseAddr(text);
             if (!nft) {
                 if (!telegramNameKind(text)) return setErr('Type a @username, a +888 number, or the item\'s address.');
-                const hit = await resolveTelegramName(text).catch(() => null);
+                const hit = await resolveTelegramName(text);
+                if (!mine()) return;
+                // The official collection itself named this item's address, and the item confirms that collection.
                 if (!hit) return setErr(`${telegramNameKind(text)!.label} isn't a Telegram collectible on TON (it may never have been bought on Fragment).`);
-                return setFound({ nft: hit.nft, collection: hit.collection });
+                return setFound({ nft: hit.nft, collection: hit.collection, verified: true });
             }
-            const info = await nftData(nft);
-            if (!info?.collection) return setErr("That address isn't an NFT item.");
-            setFound({ nft, collection: info.collection });
-        } finally { setBusy(false); }
+            // An item can claim any collection: verified only if that collection confirms it (security review, 13 Dec 2026).
+            const c = await confirmedCollection(nft);
+            if (!mine()) return;
+            if (!c.collection) return setErr("That address isn't an NFT item.");
+            setFound({ nft, collection: c.collection, verified: !!c.name });
+        } catch {
+            if (mine()) setErr("Couldn't check that item right now (the TON data service did not answer). Nothing was sent. Try again in a moment.");
+        } finally { if (mine()) setBusy(false); }
     };
     useEffect(() => { if (initial) look(initial); }, []);
     return (
         <div className="stack">
             <div className="bar"><button className="back" aria-label="Back" onClick={onBack}>‹</button>Make an offer</div>
             <div className="small muted2">Offer on any item, listed or not. Your GRAM waits in its own escrow contract until the owner accepts, or until you withdraw it.</div>
-            <div className="row"><input placeholder="@username, +888 number or item address" value={a} enterKeyHint="search" onChange={(e) => setA(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { (e.target as HTMLInputElement).blur(); look(); } }} /><button className="ghost" disabled={busy} onClick={() => look()}>{busy ? 'Finding…' : 'Find'}</button></div>
+            <div className="row"><input placeholder="@username, +888 number or item address" value={a} enterKeyHint="search" onChange={(e) => { setA(e.target.value); if (found) { lookupId.current++; setFound(null); setBusy(false); } }} onKeyDown={(e) => { if (e.key === 'Enter' && !busy) { (e.target as HTMLInputElement).blur(); look(); } }} /><button className="ghost" disabled={busy} onClick={() => look()}>{busy ? 'Finding…' : 'Find'}</button></div>
             {err && <div className="warnc small">{err}</div>}
             {found && <>
-                {!knownCollectionName(found.collection) && <div className="warnc small">This item is from an unverified collection.</div>}
+                {!found.verified && <div className="warnc small">This item is from an unverified collection{knownCollectionName(found.collection) ? `: it claims to be in ${knownCollectionName(found.collection)}, but that collection does not confirm it. It may be a copy` : ''}.</div>}
                 <OfferForm nft={found.nft} collection={found.collection} name={nameOf(names, found.nft)} send={send} initialPrice={price} />
             </>}
         </div>
@@ -350,30 +376,103 @@ function Main() {
 
     const [updated, setUpdated] = useState(0);
     const [refreshing, setRefreshing] = useState(false);
+    // ready: every open trade was read live from the chain in this session. Until then the
+    // market may show the last visit's copy (marketCache), with buying switched off.
+    const [ready, setReady] = useState(false);
     const busy = useRef(false);
+    const again = useRef(false); // a refresh asked for while one was running: run it right after
+    // Trades the registry announced but that the chain says do not exist, counted per refresh.
+    const absent = useRef(new Map<string, number>());
     const quietRef = useRef(false);
+    // Every trade we know of (last good state), the newest registry transaction already scanned,
+    // and when settled trades were last read again.
+    const known = useRef(new Map<string, Item>());
+    const newestLt = useRef<string | null>(null);
+    const scanGaps = useRef<ScanGap[]>([]);
+    // Older registries (contract version 1) after the switch: their open trades still show until they
+    // finish. Scan points kept for this session only (they are few and are read again on the next visit).
+    const legacyScan = useRef(new Map<string, { lt: string | null; gaps: ScanGap[] }>());
+    const settledReadAt = useRef(0);
+    const genuineState = async (c: Child) => {
+        const st = await readState(c);
+        // Only genuine trades of OUR registries (the current one, or an older one whose trades still run),
+        // whose address matches their (registry, id, cfg) in the code version that registry deploys.
+        return st && st.s.deployed && registryVersion(st.s.registry) !== null && (await expectedAddress(st)).equals(c.address) ? st : null;
+    };
+    const order = (list: Item[]) => list.sort((x, y) => (y.c.createdAt ?? 0) - (x.c.createdAt ?? 0));
+    const saveSnapshot = () => {
+        const reg = REGISTRY;
+        if (!reg) return;
+        // The saved copy holds the current registry's trades only (an older registry is read again each visit).
+        const list = [...known.current.values()].filter((i) => i.st.s.registry.equals(reg));
+        const { names: nm, images } = knownLabels(list.map((i) => i.st.s.cfg.nft));
+        try { localStorage.setItem(cacheKey(NETWORK), encodeSnapshot({ items: list, names: nm, images, savedAt: Date.now(), newestLt: newestLt.current, gaps: scanGaps.current }, NETWORK, reg)); } catch { /* storage full or unavailable */ }
+    };
     const reload = useCallback(async () => {
-        if (busy.current) return;
+        if (busy.current) { again.current = true; return; }
         busy.current = true; setRefreshing(true);
         setError('');
         try {
-            const children = await scanRegistry();
-            const states = await Promise.all(children.map(async (c) => ({ c, st: await readState(c) })));
-            // Only genuine trades of OUR registry, whose address matches their (registry, id, cfg).
-            const genuine = await Promise.all(states.map(async (x) =>
-                x.st && x.st.s.deployed && REGISTRY && x.st.s.registry.equals(REGISTRY)
-                    && (await expectedAddress(x.st)).equals(x.c.address) ? x : null));
-            const list = genuine.filter((x): x is Item => !!x);
+            // 1. Only registry transactions newer than the last scan (all of them on a first visit).
+            const scan = await scanRegistry(40, newestLt.current, scanGaps.current);
+            // An older registry that can't be read now must not stop the current market from loading: it is
+            // marked "still reading" and tried again on the next refresh (8-AI review of item 78).
+            const older = await Promise.all(LEGACY_REGISTRIES.map(async (r) => {
+                const prev = legacyScan.current.get(r.toRawString()) ?? { lt: null, gaps: [] };
+                const res = await scanRegistry(20, prev.lt, prev.gaps, r)
+                    .catch(() => ({ children: [] as Child[], newestLt: prev.lt, gaps: prev.gaps, complete: false }));
+                return { r, res };
+            }));
+            const found = [...scan.children, ...older.flatMap((o) => o.res.children)];
+            // Which registry each new trade came from: a trade that can't be read holds back only its own registry's scan point.
+            const fromReg = new Map<string, string>();
+            for (const c of scan.children) fromReg.set(c.address.toRawString(), 'current');
+            for (const o of older) for (const c of o.res.children) fromReg.set(c.address.toRawString(), o.r.toRawString());
+            const missedRegs = new Set<string>();
+            const fresh = found.filter((c) => !known.current.has(c.address.toRawString()));
+            const open = [...known.current.values()].filter((i) => !i.st.s.closed).map((i) => i.c);
+            // 2. Read every new and every open trade live. These decide what can be bought.
+            let missed = false;
+            const live = await Promise.all([...fresh, ...open].map(async (c) => {
+                const st = await genuineState(c);
+                if (!st && fresh.includes(c)) {
+                    // Not readable now: scan it again next time. But a trade the chain answers "does not
+                    // exist" for on 3 refreshes in a row (its setup failed) must not hold the scan
+                    // point back for ever (AI review, part 15). A read error never counts.
+                    // Only once the registry message is over 2 minutes old: a contract still being set up is never skipped (Perplexity).
+                    const k = c.address.toRawString();
+                    const old = Date.now() / 1000 - (c.createdAt ?? Date.now() / 1000) > 120;
+                    const gone = old && await isDeployed(c.address).then((d) => !d, () => false);
+                    const n = gone ? (absent.current.get(k) ?? 0) + 1 : 0;
+                    absent.current.set(k, n);
+                    if (n < 3) { missed = true; missedRegs.add(fromReg.get(k) ?? 'current'); }
+                }
+                return st ? { c, st } as Item : null;
+            }));
+            const liveSet = new Set<string>();
+            for (const x of live) if (x) { known.current.set(x.c.address.toRawString(), x); liveSet.add(x.c.address.toRawString()); }
+            // Save the scan point (and any older stretch still to read) only when every trade found
+            // could be read; otherwise the next Refresh scans the same stretch again.
+            if (!missedRegs.has('current')) { newestLt.current = scan.newestLt; scanGaps.current = scan.gaps; }
+            for (const o of older) if (!missedRegs.has(o.r.toRawString())) legacyScan.current.set(o.r.toRawString(), { lt: o.res.newestLt, gaps: o.res.gaps });
+            // An open trade that could not be read now is left off the screen (not shown with old data).
+            const show = () => order([...known.current.values()].filter((i) => i.st.s.closed || liveSet.has(i.c.address.toRawString())));
+            const list = show();
             setItems(list);
+            setReady(true);
             setUpdated(Date.now());
+            saveSnapshot();
+            // Say so when the history was too long to read in one go, instead of quietly
+            // leaving older trades out (they are safe on-chain either way).
+            if (!scan.complete || older.some((o) => !o.res.complete)) setError('Still reading older trades: the full history is too long to read at once. Tap Refresh to read more. Older trades are safe on-chain either way.');
             // From a new-listing alert: open that listing, but only if it is on our own checked list.
             const want = itemLinkUsed ? null : startParamItem();
             if (want) {
-                itemLinkUsed = true;
                 const wa = parseAddr(want);
                 const hit = wa ? list.find((i) => i.st.kind === 'sale' && i.c.address.equals(wa)) : undefined;
-                if (hit && hit.st.kind === 'sale' && hit.st.s.active && !hit.st.s.closed) setOverlay({ kind: 'item', item: hit });
-                else setError('That listing is no longer for sale. Here is everything that is.');
+                if (hit && hit.st.kind === 'sale' && hit.st.s.active && !hit.st.s.closed) { itemLinkUsed = true; setOverlay({ kind: 'item', item: hit }); }
+                // While older history is still being read, the listing may simply not be reached yet: try again on the next refresh.
+                else if (!wa || (scan.complete && older.every((o) => o.res.complete) && !missed)) { itemLinkUsed = true; setError('That listing is no longer for sale. Here is everything that is.'); }
             }
             const d = startParamDeal();
             const a = d ? parseAddr(d) : null;
@@ -384,16 +483,51 @@ function Main() {
                 setLinked(ok ? { c: { kind: 'deal', address: a }, st: ok } : null);
                 if (!ok) setError(st ? 'This link points to a listing or offer, not a private deal.' : 'This deal link is not a genuine Twinseal contract. Do not send anything to it.');
             }
+            // 3. Settled trades (sold, cancelled, refunded) cannot come back on sale, so they are
+            //    read again after the market is up, and then every 5 minutes, not every 30 s.
+            if (Date.now() - settledReadAt.current > 5 * 60_000) {
+                const settled = [...known.current.values()].filter((i) => i.st.s.closed && !liveSet.has(i.c.address.toRawString()));
+                const again = await Promise.all(settled.map(async (i) => { const st = await genuineState(i.c); return st ? { c: i.c, st } as Item : null; }));
+                for (const x of again) if (x) known.current.set(x.c.address.toRawString(), x);
+                settledReadAt.current = Date.now();
+                if (settled.length) { setItems(show()); saveSnapshot(); }
+            }
         } catch (e) {
             setError(loadErrorText(e));
-        } finally { setLoading(false); setRefreshing(false); busy.current = false; }
+        } finally {
+            setLoading(false); setRefreshing(false); busy.current = false;
+            if (again.current) { again.current = false; setTimeout(() => reloadRef.current(), 0); }
+        }
     }, []);
-    useEffect(() => { reload(); }, [reload]);
+    const reloadRef = useRef(reload);
+    useEffect(() => {
+        // Show the last visit's market at once (if this device has one), then read the chain.
+        let live = true;
+        (async () => {
+            if (REGISTRY) {
+                let text: string | null = null;
+                try { text = localStorage.getItem(cacheKey(NETWORK)); } catch { /* storage unavailable */ }
+                const ver = registryVersion(REGISTRY);
+                const snap = ver ? await decodeSnapshot(text, NETWORK, REGISTRY, ver) : null;
+                if (live && snap && !known.current.size) {
+                    seedLabels(snap.names, snap.images);
+                    for (const i of snap.items) known.current.set(i.c.address.toRawString(), i as Item);
+                    newestLt.current = snap.newestLt;
+                    scanGaps.current = snap.gaps ?? [];
+                    setItems(order([...known.current.values()]));
+                    setUpdated(snap.savedAt);
+                    setLoading(false);
+                }
+            }
+            if (live) reload();
+        })();
+        return () => { live = false; };
+    }, [reload]);
     // Keep the Market current: every 30 s while the app is on screen, and at once when it comes back into view.
     useEffect(() => {
         // Not while selling: the item picker needs the (rate-limited) data service to itself.
         const t = setInterval(() => { if (document.visibilityState === 'visible' && quietRef.current === false) reload(); }, 30000);
-        const onVis = () => { if (document.visibilityState === 'visible') reload(); };
+        const onVis = () => { if (document.visibilityState === 'visible' && quietRef.current === false) reload(); };
         document.addEventListener('visibilitychange', onVis);
         return () => { clearInterval(t); document.removeEventListener('visibilitychange', onVis); };
     }, [reload]);
@@ -402,12 +536,14 @@ function Main() {
     const { request: send, sheet, status, clearStatus } = useSend(me, () => { setTimeout(reload, 3000); setTimeout(reload, 12000); });
     const nfts = useMemo(() => items.map((i) => i.st.s.cfg.nft).concat(linked ? [linked.st.s.cfg.nft] : []), [items, linked]);
     const names = useNames(nfts);
+    // Keep the names and gift pictures with the snapshot too, so the next open shows them at once.
+    useEffect(() => { if (ready && names.size) saveSnapshot(); }, [ready, names]);
     const sales = useMemo(() => items.filter((i) => i.st.kind === 'sale' && i.st.s.active && !i.st.s.closed), [items]);
-    const checks = useChecks(sales);
+    const checks = useChecks(ready ? sales : [], updated); // no checks (so no Buy) on the last visit's copy; failed checks retried each refresh
     const rec = useRecord(items);
-    const { rows, needs } = useMyTrades(me, items, linked, names, send);
+    const { rows, needs } = useMyTrades(me, ready ? items : [], linked, names, send);
     const meA = me ? Address.parse(me) : null;
-    const halfDone = meA ? items.filter((i) => i.st.kind === 'sale' && i.st.s.cfg.seller.equals(meA) && !i.st.s.active && !i.st.s.closed) : [];
+    const halfDone = meA && ready ? items.filter((i) => i.st.kind === 'sale' && i.st.s.cfg.seller.equals(meA) && !i.st.s.active && !i.st.s.closed) : [];
 
     const chatOn = useChatOn();
     const chats = useChatList(chatOn && !!me);
@@ -425,8 +561,10 @@ function Main() {
 
     let body: JSX.Element;
     if (overlay?.kind === 'item') {
-        const live = items.find((i) => i.c.address.equals(overlay.item.c.address)) ?? overlay.item;
-        body = <ItemPage item={live} me={me} names={names} v={checks[live.c.address.toString()]} send={send} onBack={() => setOverlay(null)} rec={rec}
+        const fromLive = items.find((i) => i.c.address.equals(overlay.item.c.address));
+        const live = fromLive ?? overlay.item;
+        // Not in the live list (could not be read just now): show it as old data, never as current.
+        body = <ItemPage item={live} me={me} names={names} v={ready && fromLive ? checks[live.c.address.toString()] : undefined} stale={!ready || !fromLive} send={send} onBack={() => setOverlay(null)} rec={rec}
             onMessage={chatOn && live.st.kind === 'sale' ? () => setOverlay({ kind: 'chatItem', nft: live.st.s.cfg.nft, from: live }) : undefined} />;
     } else if (overlay?.kind === 'chats') {
         body = <ChatList me={me} list={chats} onOpen={(id) => setOverlay({ kind: 'chat', id })} onBack={() => { setOverlay(null); chats.load(); }} onTerms={openTerms} />;
@@ -460,7 +598,7 @@ function Main() {
                         <span aria-hidden="true">›</span>
                     </button>
                 )}
-                <MyTrades me={me} rows={rows} names={names} onNewOffer={() => setOverlay({ kind: 'offer' })} />
+                {me && !ready ? <MarketSkeleton label="Checking your trades…" rows={2} /> : <MyTrades me={me} rows={rows} names={names} onNewOffer={() => setOverlay({ kind: 'offer' })} />}
             </div>
         );
     } else {
@@ -473,13 +611,13 @@ function Main() {
                             <b>Finish listing {n}</b>
                             <div className="small">Step 1 of 2 is done. Lock the item to go live, or cancel to get the setup GRAM back.</div>
                             <div className="row">
-                                <button className="btn sm grow" onClick={async () => send(await lockMsg({ address: i.st.s.cfg.nft, name: n }, meA!, i.c.address))}>Finish (step 2)</button>
+                                <button className="btn sm grow" onClick={async () => { try { send(await lockMsg({ address: i.st.s.cfg.nft, name: n }, meA!, i.c.address, i.st.kind === 'sale' ? i.st.s.price : undefined)); } catch { setError("Couldn't prepare step 2 right now (the TON data service did not answer). Nothing was sent. Try again in a moment."); } }}>Finish (step 2)</button>
                                 <button className="ghost sm grow" onClick={() => send(cancelListingMsg(i.c.address, n))}>Cancel</button>
                             </div>
                         </div>
                     );
                 })}
-                <Market sales={sales} names={names} checks={checks} onOpen={(item) => setOverlay({ kind: 'item', item })} updated={updated} refreshing={refreshing} onRefresh={reload} rec={rec} onRecord={() => setOverlay({ kind: 'record' })} onOfferFor={(q) => setOverlay({ kind: 'offer', initial: q })} />
+                <Market sales={sales} names={names} checks={checks} onOpen={(item) => setOverlay({ kind: 'item', item })} updated={updated} refreshing={refreshing} onRefresh={reload} rec={rec} onRecord={() => setOverlay({ kind: 'record' })} onOfferFor={(q) => setOverlay({ kind: 'offer', initial: q })} stale={!ready} />
             </div>
         );
     }
@@ -492,9 +630,10 @@ function Main() {
                 <TonConnectButton />
             </header>
             {!REGISTRY && <div className="warnc">Registry address not configured (VITE_REGISTRY).</div>}
+            {TEST_COPY && <div className="warnc">Test copy of Twinseal: trades are switched off here. Use the real app from @TwinsealBot to buy or sell.</div>}
             {error && <div className="status st-amber"><div className="row"><span className="small">{error}</span><button className="link" onClick={() => { setLoading(true); reload(); }}>Refresh</button></div></div>}
             <StatusCard status={status} onClose={clearStatus} onMyTrades={() => { clearStatus(); setOverlay(null); setTab('trades'); }} />
-            <main className="content">{loading && overlay?.kind !== 'terms' && overlay?.kind !== 'chat' ? <p className="muted">Loading the market…</p> : body}</main>
+            <main className="content">{loading && overlay?.kind !== 'terms' && overlay?.kind !== 'chat' ? <MarketSkeleton label="Loading the market…" /> : body}</main>
             {!overlay && <Footer onTerms={() => { setOverlay({ kind: 'terms' }); window.scrollTo(0, 0); }} onSafety={NETWORK === 'mainnet' ? () => setOverlay({ kind: 'trust' }) : undefined} />}
             <nav className="tabbar" aria-label="Main">
                 {(['market', 'sell', 'trades'] as Tab[]).map((t) => (

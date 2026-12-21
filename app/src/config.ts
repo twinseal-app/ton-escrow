@@ -10,6 +10,21 @@ export const APP_NAME = 'Twinseal';
 export const DEPLOY_OWNER = import.meta.env.VITE_OWNER ? Address.parse(import.meta.env.VITE_OWNER) : null;
 export const DEPLOY_FEE_WALLET = import.meta.env.VITE_FEE_WALLET ? Address.parse(import.meta.env.VITE_FEE_WALLET) : null;
 export const BETA_CAP_TEXT = '500 GRAM';
+// Locked (end-to-end encrypted) chat, items 56-67: OFF unless the build sets VITE_E2EE=1. Stays off for
+// everyone until the owner's real-phone test (item 66) passes. The chat server has its own switch (E2EE).
+// Preview builds of other branches (Cloudflare Pages) are a test copy of the mainnet app for locked-chat
+// tests. Trades are switched off there, so an unreviewed branch can never ask anyone to sign a real trade
+// (8-AI review, part 12). Locked chat's own small device-removal payment still works there.
+export const TEST_COPY = (import.meta.env.VITE_TEST_COPY as string | undefined) === '1';
+export const TEST_COPY_TEXT = 'Nothing was sent. This is a test copy of Twinseal, and trades are switched off here. Use the real app from @TwinsealBot to trade.';
+// Where "remove a device" transactions go (item 61). Empty = removing devices is off. Owner decides.
+export const E2EE_REVOKE = (import.meta.env.VITE_E2EE_REVOKE as string | undefined) || '';
+// The wallet that posts the daily key check on TON (item 62). Empty = that check is off. Owner decides.
+export const E2EE_ROOT = (import.meta.env.VITE_E2EE_ROOT as string | undefined) || '';
+/** Live app with locked chat switched on but a safety address missing (whole-picture review W-6): then locked
+ *  chat stays OFF rather than run with a check silently skipped. Only the test copy may run without them. */
+export const E2EE_SETUP_MISSING = !TEST_COPY && (!E2EE_REVOKE || !E2EE_ROOT);
+export const E2EE_ON = (import.meta.env.VITE_E2EE as string | undefined) === '1' && !E2EE_SETUP_MISSING;
 // Telegram bot username (without @). Used for deal links that open inside Telegram.
 export const BOT_USERNAME = (import.meta.env.VITE_BOT_USERNAME as string | undefined) || '';
 // TON Connect chain id: wallets on the other network are refused, so nobody
@@ -18,6 +33,9 @@ export const CHAIN_ID = NETWORK === 'mainnet' ? '-239' : '-3';
 export const TONCENTER_KEY = import.meta.env.VITE_TONCENTER_KEY as string | undefined;
 export const MANIFEST_URL =
     (import.meta.env.VITE_MANIFEST_URL as string | undefined) ?? `${window.location.origin}${window.location.pathname}tonconnect-manifest.json`;
+// The domain wallets put in their sign-in proofs (ton_proof). Wallets take it from the TON Connect manifest's
+// url (APP_URL in the mainnet build), not from the page's own address: on a test copy the two differ.
+export const APP_DOMAIN = ((import.meta.env.VITE_APP_DOMAIN as string | undefined) || window.location.hostname).trim();
 export const ENDPOINT =
     NETWORK === 'mainnet' ? 'https://toncenter.com/api/v2/jsonRPC' : 'https://testnet.toncenter.com/api/v2/jsonRPC';
 /** toncenter's indexer (v3): used only to list the NFTs a connected wallet owns. */
@@ -104,8 +122,24 @@ export const GAS = {
 // Testnet: none. The earlier testnet registries (up to kQCrjuiO...JF) belong to the
 // old owner wallet 0QCXmj...ha_a, which the new owner cannot pause; they hold only
 // test coins. Mainnet starts with a fresh registry.
-// Mainnet: the first registry (Dec 2026, never traded), replaced after round 7 (H-01).
-export const RETIRED_REGISTRIES: string[] = NETWORK === 'mainnet' ? ['EQDgx_VvK8KsGBJ3w3safD1H8DPZp-uwK7gHbEanMwoW2_mR'] : [];
+// Registries that run the FIRST contract version (v1, see contractVersions.ts). Mainnet: the registry live
+// from Dec 2026 until the switch to the current version. Testnet: none (the testnet registry runs an even
+// older test build and holds only test coins; testnet gets a fresh registry).
+const V1_REGISTRY_LIST: string[] = NETWORK === 'mainnet' ? ['EQB6U6IYcHaIbNFuFxgKVf2DTDhl-bEpk9akSyo69K0ni9W3'] : [];
+export const V1_REGISTRIES: Address[] = V1_REGISTRY_LIST.map((a) => Address.parse(a));
+/** The contract version a registry deploys: REGISTRY is v2 unless it is still a v1 registry (before the
+ *  switch the build points at the v1 one). null = not one of ours. */
+export function registryVersion(r: Address): 1 | 2 | null {
+    if (V1_REGISTRIES.some((x) => x.equals(r))) return 1;
+    return REGISTRY && r.equals(REGISTRY) ? 2 : null;
+}
+/** Older registries whose open trades are still shown (with an "older version" note) after the switch. */
+export const LEGACY_REGISTRIES: Address[] = V1_REGISTRIES.filter((r) => !REGISTRY || !r.equals(REGISTRY));
+
+// Mainnet: the first registry (Dec 2026, never traded), replaced after round 7 (H-01); after the switch to
+// contract version 2, also the v1 registry (it is paused so it takes no new trades; its open trades finish).
+export const RETIRED_REGISTRIES: string[] = NETWORK === 'mainnet'
+    ? ['EQDgx_VvK8KsGBJ3w3safD1H8DPZp-uwK7gHbEanMwoW2_mR', ...LEGACY_REGISTRIES.map((r) => r.toString())] : [];
 
 // Deal chat server (chat-server/ in this repo). Empty = chat is switched off and hidden,
 // e.g. until the server is online. Set VITE_CHAT_API on the host to switch it on.

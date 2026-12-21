@@ -21,6 +21,7 @@ permissions:
 # only a little GRAM for gas).
 jobs:
   sweep:
+    if: github.ref == 'refs/heads/main'   # secrets/publishing only for reviewed code on main, even when run by hand (part 25 review)
     runs-on: ubuntu-latest
     timeout-minutes: 12
     strategy:
@@ -30,6 +31,11 @@ jobs:
     concurrency:
       group: keeper-${{ matrix.network }}
       cancel-in-progress: false
+    # The wallet secrets live in the GitHub Environment "wallets", which only the main branch may use
+    # (owner setting 5, 16 Dec 2026). deployment: false = no deployment record every 15 minutes.
+    environment:
+      name: wallets
+      deployment: false
     env:
       NETWORK: ${{ matrix.network }}
       # Testnet may override the committed registry with the repo variable REGISTRY;
@@ -37,6 +43,7 @@ jobs:
       REGISTRY: ${{ matrix.network == 'testnet' && vars.REGISTRY || '' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }   # no git token left on disk for later steps (part 25 review)
       - name: Check setup
         id: check
         env:
@@ -45,7 +52,19 @@ jobs:
           # Fall back to the registry address committed for this network.
           if [ -z "$REGISTRY" ] && [ -f "config/registry.$NETWORK.json" ]; then
             REGISTRY=$(node -p "require('./config/registry.$NETWORK.json').registry || ''")
+            # Only a plain TON address may go into the job's settings (no spaces or new lines) (part 25 review).
+            if ! printf '%s' "$REGISTRY" | grep -qE '^([A-Za-z0-9_-]{48}|-?[0-9]+:[0-9a-fA-F]{64})$'; then
+              echo "::error::config/registry.$NETWORK.json does not hold a valid registry address"; exit 1
+            fi
             echo "REGISTRY=$REGISTRY" >> "$GITHUB_ENV"
+          fi
+          if [ -n "$REGISTRY" ] && ! printf '%s' "$REGISTRY" | grep -qE '^([A-Za-z0-9_-]{48}|-?[0-9]+:[0-9a-fA-F]{64})$'; then
+            echo "::error::REGISTRY is not a valid TON address"; exit 1
+          fi
+          # Mainnet is live: a missing secret or registry must turn the run red, not skip quietly (part 25 review).
+          if [ "$NETWORK" = mainnet ] && { [ -z "$REGISTRY" ] || [ "$HAS_KEY" != "true" ]; }; then
+            echo "::error::Mainnet keeper is not set up (needs config/registry.mainnet.json and the secret KEEPER_MNEMONIC_MAINNET), so expired offers and deals are not being closed."
+            exit 1
           fi
           if [ -z "$REGISTRY" ] || [ "$HAS_KEY" != "true" ]; then
             echo "Keeper for $NETWORK not configured yet (needs a registry address and its secret: KEEPER_MNEMONIC for testnet, KEEPER_MNEMONIC_MAINNET for mainnet). Skipping."
@@ -58,30 +77,81 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      # --ignore-scripts: no library's own install script runs in a job that later holds a wallet's
+      # secret words (security review 13 Dec 2026). Everything this job uses works without them.
       - if: steps.check.outputs.ready == 'true'
-        run: npm ci
+        run: npm ci --ignore-scripts
       - if: steps.check.outputs.ready == 'true'
         run: npm run build
       # Remember which registry transactions were already scanned, so every
       # run only reads new ones and older offers/deals are never skipped.
+      # The saved state only lives for one calendar week (the week is part of the cache key), so every week
+      # starts with a full walk of the registry history, whatever a saved file says (part 24 review).
+      - name: This week
+        id: week
+        if: steps.check.outputs.ready == 'true'
+        run: echo "week=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
       - name: Restore keeper state
         if: steps.check.outputs.ready == 'true'
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          path: keeper-state.json
-          key: keeper-state-${{ env.NETWORK }}-${{ github.run_id }}
-          restore-keys: keeper-state-${{ env.NETWORK }}-
+          path: keeper-state*.json
+          key: keeper-state-${{ env.NETWORK }}-${{ steps.week.outputs.week }}-${{ github.run_id }}
+          restore-keys: keeper-state-${{ env.NETWORK }}-${{ steps.week.outputs.week }}-
       - name: Run one keeper sweep
         if: steps.check.outputs.ready == 'true'
         env:
           STATE_FILE: keeper-state.json
           RUN_ONCE: '1'
+          NODE_OPTIONS: ''   # ignore anything an earlier step wrote into the job's settings (part 25 review)
           KEEPER_MNEMONIC: ${{ matrix.network == 'mainnet' && secrets.KEEPER_MNEMONIC_MAINNET || matrix.network == 'testnet' && secrets.KEEPER_MNEMONIC || '' }}
           TONCENTER_KEY: ${{ matrix.network == 'mainnet' && secrets.TONCENTER_KEY_MAINNET || matrix.network == 'testnet' && secrets.TONCENTER_KEY || '' }}
-        run: npx ts-node scripts/keeper.ts
+        run: ./node_modules/.bin/ts-node scripts/keeper.ts   # never npx: it could fetch a package from npm (part 25 review)
+      # After a switch to a new registry, offers and deals still open on an older one must still be closed when
+      # they expire. config/registry.<network>.json may list such older registries under "retired"; each gets
+      # its own sweep with its own state file (a state file only fits the registry it was made for).
+      - name: Sweep older registries
+        if: always() && steps.check.outputs.ready == 'true'
+        env:
+          RUN_ONCE: '1'
+          OLDER_SWEEP: '1'
+          NODE_OPTIONS: ''
+          KEEPER_MNEMONIC: ${{ matrix.network == 'mainnet' && secrets.KEEPER_MNEMONIC_MAINNET || matrix.network == 'testnet' && secrets.KEEPER_MNEMONIC || '' }}
+          TONCENTER_KEY: ${{ matrix.network == 'mainnet' && secrets.TONCENTER_KEY_MAINNET || matrix.network == 'testnet' && secrets.TONCENTER_KEY || '' }}
+        run: |
+          [ -f "config/registry.$NETWORK.json" ] || exit 0
+          # The registry the main step already runs is never swept a second time, even if it is also listed under
+          # "retired" (that would double its keeper work); such an entry turns the run red so it gets removed.
+          fail=0
+          list=$(node -e "const { Address } = require('@ton/core'); const c = require('./config/registry.$NETWORK.json'); const r = c.retired; if (r !== undefined && !Array.isArray(r)) { console.error('retired must be a list'); process.exit(1) } let cur = null; try { cur = c.registry ? Address.parse(c.registry) : null } catch {} for (const a of r || []) { let same = false; try { same = !!cur && Address.parse(a).equals(cur) } catch {} if (same) { console.error('::error::the current registry is also listed under retired: remove it from retired'); process.exitCode = 3; continue } console.log(a) }") || fail=1
+          while IFS= read -r old; do
+            [ -n "$old" ] || continue
+            if ! printf '%s' "$old" | grep -qE '^([A-Za-z0-9_-]{48}|-?[0-9]+:[0-9a-fA-F]{64})$'; then
+              echo "::error::a retired registry in config/registry.$NETWORK.json is not a valid TON address"; fail=1; continue
+            fi
+            # The state file is named after the registry, not its place in the list: a reordered list must never
+            # hand one registry's saved progress to another (8-AI review of item 78).
+            id=$(printf '%s' "$old" | sha256sum | cut -c1-16); echo "Sweeping older registry $old"
+            REGISTRY="$old" STATE_FILE="keeper-state-old-$id.json" ./node_modules/.bin/ts-node scripts/keeper.ts || fail=1
+          done <<< "$list"
+          exit $fail
       - name: Save keeper state
-        if: always() && steps.check.outputs.ready == 'true' && hashFiles('keeper-state.json') != ''
+        if: always() && steps.check.outputs.ready == 'true' && hashFiles('keeper-state*.json') != ''
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          path: keeper-state.json
-          key: keeper-state-${{ env.NETWORK }}-${{ github.run_id }}
+          path: keeper-state*.json
+          key: keeper-state-${{ env.NETWORK }}-${{ steps.week.outputs.week }}-${{ github.run_id }}
+      # Outside "still alive" check (owner setting 7, 16 Dec 2026). After each mainnet sweep the job pings the
+      # owner's private healthchecks.io address (secret KEEPER_HEARTBEAT_URL): "ok" when the sweep worked,
+      # "/fail" when it did not. If no ping arrives for too long (for example GitHub stopped the schedule after
+      # 60 days without activity), healthchecks.io emails the owner. Does nothing until the secret is set.
+      - name: Tell the outside check
+        if: always() && matrix.network == 'mainnet'
+        env:
+          HEARTBEAT: ${{ secrets.KEEPER_HEARTBEAT_URL }}
+          OUTCOME: ${{ job.status }}
+        run: |
+          if [ -z "$HEARTBEAT" ]; then echo "No KEEPER_HEARTBEAT_URL set: no outside check."; exit 0; fi
+          case "$HEARTBEAT" in https://hc-ping.com/*) ;; *) echo "::warning::KEEPER_HEARTBEAT_URL must start with https://hc-ping.com/"; exit 0;; esac
+          url="$HEARTBEAT"; [ "$OUTCOME" = success ] || url="$HEARTBEAT/fail"
+          curl -fsS -m 10 --retry 3 -o /dev/null "$url" || echo "::warning::Could not reach the outside check."

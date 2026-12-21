@@ -41,9 +41,60 @@ export async function visitsRollup(db: D1, t: number): Promise<number> {
         db.prepare('UPDATE visit_days SET visitors = 0 WHERE day < ?1 AND visitors IS NULL').bind(today),
         db.prepare('DELETE FROM visit_seen WHERE day < ?1').bind(today),
         db.prepare('DELETE FROM visit_salt WHERE day < ?1').bind(today),
+        // The website's daily fair-use counters for /check (site/_worker.js): only today's is needed.
+        db.prepare("DELETE FROM meta WHERE key LIKE 'lookups:____-__-__' AND key < 'lookups:' || ?1").bind(today),
     );
     await db.batch(stmts);
     return days.length;
+}
+
+
+/**
+ * Owner setting 3 (16 Dec 2026): the website gets its own database (bound as VISITS on twinseal-home and as
+ * SITE_DB here), so a flood of /check lookups can never use up the chat's database. Until the website is
+ * switched over, and for anything it wrote before, this moves every FINISHED day's numbers (and the
+ * lifetime /check total) from the chat database into the website's, adding to what is already there, then
+ * deletes them from the chat database. It starts only once the website writes to its own database. Today's rows stay where they are until tomorrow, so nothing is
+ * counted twice or lost whichever database the website writes to. Without SITE_DB it does nothing.
+ */
+export async function visitsMove(db: D1, site: D1 | undefined, t: number): Promise<number> {
+    if (!site || site === db) return 0;
+    await visitsRollup(db, t);   // sum up the chat database's finished days first (visitors from its codes)
+    const today = sgDay(t);
+    // Only once the website really writes to its own database (it made today's salt or counted a view
+    // there): before that, the website still reads its public /check total from the chat database.
+    const live = await site.prepare('SELECT (SELECT COUNT(*) FROM visit_salt WHERE day = ?1) + (SELECT COUNT(*) FROM visit_days WHERE day = ?1) AS c')
+        .bind(today).first<{ c: number }>().catch(() => null);
+    if (!live?.c) return 0;
+    const days = (await db.prepare('SELECT day, views, bots, visitors FROM visit_days WHERE day < ?1').bind(today).all<Row>()).results;
+    const checksRows = (await db.prepare("SELECT key, value FROM meta WHERE (key LIKE 'checks:____-__-__' AND key < 'checks:' || ?1) OR key = 'checks:total'").bind(today).all<{ key: string; value: string }>()).results;
+    if (!days.length && !checksRows.length) return 0;
+    const add = (v: unknown) => { const x = Number(v ?? 0); return Number.isSafeInteger(x) && x >= 0 ? x : 0; };
+    await site.batch([
+        ...days.map((d) => site.prepare(
+            'INSERT INTO visit_days (day, views, bots, visitors) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(day) DO UPDATE SET views = views + ?2, bots = bots + ?3, visitors = COALESCE(visitors, 0) + ?4',
+        ).bind(d.day, add(d.views), add(d.bots), add(d.visitors))),
+        ...checksRows.map((r) => site.prepare(
+            "INSERT INTO meta (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = CAST(CAST(value AS INTEGER) + ?2 AS TEXT)",
+        ).bind(r.key, String(add(r.value)))),
+    ]);
+    await db.batch([
+        db.prepare('DELETE FROM visit_days WHERE day < ?1').bind(today),
+        db.prepare("DELETE FROM meta WHERE (key LIKE 'checks:____-__-__' AND key < 'checks:' || ?1) OR key = 'checks:total'").bind(today),
+    ]);
+    return days.length + checksRows.length;
+}
+
+/** .ton checks run on the website (its /check page): a count per Singapore day and a lifetime total in
+ *  `meta` ('checks:YYYY-MM-DD', 'checks:total'). Only numbers, never which names or who. */
+async function checks(db: D1, key: string): Promise<number> {
+    const row = await db.prepare('SELECT value FROM meta WHERE key = ?1').bind(key).first<{ value: string }>();
+    const v = Number(row?.value ?? 0);
+    return Number.isSafeInteger(v) && v >= 0 ? v : 0;
+}
+async function checksLine(db: D1, day: string, label: string): Promise<string> {
+    const [d, total] = [await checks(db, 'checks:' + day), await checks(db, 'checks:total')];
+    return `.ton checks (/check) ${label}: ${n(d)}. All time: ${n(total)}.`;
 }
 
 type Row = { day: string; views: number; bots: number; visitors: number | null };
@@ -64,13 +115,14 @@ export async function visitsReport(db: D1, t: number): Promise<string | null> {
     const week = await rows(db, addDays(yesterday, -6), yesterday);
     const all = await rows(db, first.d, yesterday);
     const lines = [
-        'Website visits (twinseal-home.pages.dev), private to you:',
+        'Website visits (twinseal.app), private to you:',
         '',
         `${dayLabel(yesterday)} (Singapore time): ${plural(y?.views ?? 0, 'page view', 'page views')} by about ${plural(y?.visitors ?? 0, 'person', 'people')}.`,
         `Last 7 days: ${plural(sum(week, 'views'), 'view', 'views')}, about ${n(sum(week, 'visitors'))} daily visitors added up.`,
         `Since ${dayLabel(first.d)}: ${plural(sum(all, 'views'), 'view', 'views')}.`,
     ];
     if (y?.bots) lines.push(`Not counted: ${plural(y.bots, 'visit', 'visits')} by bots and link previews.`);
+    lines.push(await checksLine(db, yesterday, dayLabel(yesterday)));
     lines.push('', 'Rough numbers: people on the same Wi-Fi count as one, one person on two devices as two. Send /visits for today so far.');
     return lines.join('\n');
 }
@@ -88,6 +140,7 @@ export async function visitsNow(db: D1, t: number): Promise<string> {
     const lines = [`Website visits today so far (${dayLabel(today)}, Singapore time): ${plural(d?.views ?? 0, 'page view', 'page views')} by about ${plural(seen?.c ?? 0, 'person', 'people')}.`];
     if (d?.bots) lines.push(`Bots and link previews, not counted: ${n(d.bots)}.`);
     if (y) lines.push(`Yesterday: ${plural(y.views, 'view', 'views')}${y.visitors !== null ? `, about ${plural(y.visitors, 'person', 'people')}` : ''}.`);
+    lines.push(await checksLine(db, today, 'today so far'));
     return lines.join('\n');
 }
 

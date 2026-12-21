@@ -1,0 +1,62 @@
+name: Daily key check (post the locked-chat key root on TON)
+
+# Item 62. The chat server makes one key root a day (03:17 UTC). This job rebuilds that root from the
+# public map file, and only if it matches, posts it on TON from the dedicated publisher wallet (a
+# comment to itself: network fee only, about 0.003-0.01 GRAM a day). Apps read the root straight from
+# the blockchain. It does nothing until the owner adds the secret KEYROOT_MNEMONIC_MAINNET (a NEW
+# wallet used only for this, holding a few GRAM) and locked chat is switched on.
+on:
+  schedule:
+    - cron: '41 4 * * *'
+    - cron: '41 16 * * *'   # second try: GitHub sometimes runs scheduled jobs late or skips them
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: keyroot
+  cancel-in-progress: false
+
+jobs:
+  post:
+    if: github.ref == 'refs/heads/main'   # secrets/publishing only for reviewed code on main, even when run by hand (part 25 review)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Wallet secrets live in the GitHub Environment "wallets" (main branch only; owner setting 5, 16 Dec 2026).
+    environment:
+      name: wallets
+      deployment: false
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }   # no git token left on disk for later steps (part 25 review)
+      - name: Check setup
+        id: check
+        env:
+          HAS_KEY: ${{ secrets.KEYROOT_MNEMONIC_MAINNET != '' }}
+        run: |
+          if [ "$HAS_KEY" != "true" ]; then
+            echo "Publisher wallet not set up yet (secret KEYROOT_MNEMONIC_MAINNET). Skipping."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: steps.check.outputs.ready == 'true'
+        with:
+          node-version: 22
+          cache: npm
+      # --ignore-scripts: no library's own install script runs in a job that later holds a wallet's
+      # secret words (security review 13 Dec 2026). Everything this job uses works without them.
+      - if: steps.check.outputs.ready == 'true'
+        run: npm ci --ignore-scripts
+      - name: Post today's key root
+        if: steps.check.outputs.ready == 'true'
+        env:
+          NETWORK: mainnet
+          NODE_OPTIONS: ''   # ignore anything an earlier step wrote into the job's settings (part 25 review)
+          KEYROOT_MNEMONIC: ${{ secrets.KEYROOT_MNEMONIC_MAINNET }}
+          TONCENTER_KEY: ${{ secrets.TONCENTER_KEY_MAINNET }}
+          # The publisher address the app checks (the app's VITE_E2EE_ROOT). The job refuses to post from any other wallet.
+          EXPECTED_PUBLISHER: ${{ vars.E2EE_ROOT }}
+        run: ./node_modules/.bin/tsx scripts/publishKeyRoot.ts   # never npx: it could fetch a package from npm (part 25 review)

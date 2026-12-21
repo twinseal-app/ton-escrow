@@ -14,7 +14,7 @@ Please read it first: issues listed there as known or accepted are not new findi
 ## How to report (privately)
 
 1. Open GitHub's private form:
-   **[Report a vulnerability](https://github.com/dwugamess-lab/ton-escrow/security/advisories/new)**
+   **[Report a vulnerability](https://github.com/twinseal-app/ton-escrow/security/advisories/new)**
    (needs a free GitHub account). Only you and the Twinseal maintainers can see the report.
 2. Include:
    - what goes wrong and who loses what (item, GRAM, or access);
@@ -26,15 +26,15 @@ Please read it first: issues listed there as known or accepted are not new findi
 Never send anyone your recovery words. Twinseal will never ask for them, and never messages you first.
 
 Non-security bugs (wording, layout, a broken button) go to ordinary
-[GitHub issues](https://github.com/dwugamess-lab/ton-escrow/issues).
+[GitHub issues](https://github.com/twinseal-app/ton-escrow/issues).
 
 ## In scope
 
 | Target | Where |
 |---|---|
 | Smart contracts: registry, Sale (listing), Offer, Deal (private deal) | `contracts/*.tact` |
-| Live mainnet registry and the trades it creates | `EQB6U6IYcHaIbNFuFxgKVf2DTDhl-bEpk9akSyo69K0ni9W3` |
-| The Mini App, where it can make a user sign something they did not mean to (wrong item, wrong amount, wrong address, a fake trade shown as genuine) | `app/`, https://twinseal.pages.dev |
+| Live mainnet registry and the trades it creates | `EQDugWPoiq-v9bxWJF_0c-GZlWRBJenA26Tv4iMd8oH5P5u0` (contract version 2, since 20 Dec 2026), and the open trades still on the first registry `EQB6U6IYcHaIbNFuFxgKVf2DTDhl-bEpk9akSyo69K0ni9W3` (paused) |
+| The Mini App, where it can make a user sign something they did not mean to (wrong item, wrong amount, wrong address, a fake trade shown as genuine) | `app/`, https://app.twinseal.app (and the old address https://twinseal.pages.dev) |
 
 ## What counts
 
@@ -67,7 +67,7 @@ Most serious first:
 ## Rules for testing
 
 - **Use your own trades and wallets.** Test on testnet or in the TON Sandbox (`npm test`) wherever you can.
-  The testnet app is at https://dwugamess-lab.github.io/ton-escrow/.
+  The testnet app is at https://twinseal-app.github.io/ton-escrow/.
 - Never touch, block or front-run other people's trades on mainnet, and never move funds that are not yours.
 - No spam, flooding or denial-of-service against the contracts, the app or its data services.
 - Stop as soon as you have shown the problem, and report it straight away.

@@ -31,10 +31,11 @@ message(0x7a3e0001) DeployChild {
     queryId: Int as uint64;
 }
 
-// Anyone may ask a closed trade contract to (re)send its NFT to the
-// recorded recipient (buyer after a swap, seller after a cancel/close).
-// Covers an NFT transfer that failed, and an NFT that arrived without a
-// notification. The caller pays the gas; the NFT can only go to `nftTo`.
+// Anyone may ask a trade contract to (re)send an NFT it still owes: a stray it
+// holds while open (back to its recorded sender), or, once closed, a delivery or
+// return that bounced (to `owedTo`). An NFT that arrived without a notification
+// is owed to nobody and is never sent by this (Fix B): only RescueStray moves it.
+// The caller pays the gas.
 message(0x7a3e0002) RetryDelivery {
     queryId: Int as uint64;
 }
@@ -135,15 +136,27 @@ fun emptyForwardPayload(): Slice {
 fun sendNft(nft: Address, queryId: Int, newOwner: Address, value: Int, mode: Int) {
     let q: Int = queryId;
     if ((q >> 32) == RETURN_TAG) {
-        q = 0;   // reserved for sendMarkedReturn()
+        q = 0;   // reserved for our marked sends (markedQueryId)
     }
     sendNftRaw(nft, q, newOwner, value, mode);
 }
 
-// Our return number `seq` of an unexpected cfg.nft, tagged with markedQueryId(seq).
-// The response (Excesses) comes back to us, so a successful return is confirmed at once.
-fun sendMarkedReturn(nft: Address, to: Address, seq: Int) {
-    sendNftTo(nft, markedQueryId(seq), to, myAddress(), 0, SendRemainingValue | SendIgnoreErrors);
+// Our return number `seq` of cfg.nft, tagged with markedQueryId(seq); the response
+// (Excesses) comes back to us, so a successful return is confirmed at once.
+// No SendIgnoreErrors: if the transfer cannot be sent, the whole transaction fails
+// and nothing is changed, so a return can never be recorded as "in flight"
+// (returningTo set) when no transfer actually left (8-AI review F2, 16 Dec 2026).
+// Used for every return: the automatic one on arrival and RetryDelivery's.
+fun sendMarkedReturnStrict(nft: Address, to: Address, seq: Int) {
+    sendNftTo(nft, markedQueryId(seq), to, myAddress(), 0, SendRemainingValue);
+}
+
+// A closing delivery of cfg.nft (to a buyer, or back to a seller who deposited it),
+// paid from this contract's balance and marked like a return (item C, 16 Dec 2026):
+// the Excesses receipt confirms it arrived, so the contract then owes the NFT to
+// nobody, and a later silent re-send can no longer be pulled to the old recipient.
+fun sendMarkedDelivery(nft: Address, to: Address, seq: Int) {
+    sendNftTo(nft, markedQueryId(seq), to, myAddress(), NFT_TRANSFER_VALUE, SendPayFwdFeesSeparately);
 }
 
 fun markedQueryId(seq: Int): Int {

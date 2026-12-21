@@ -92,6 +92,22 @@ export function paid(r: SendMessageResult, from: Address, to: Address): bigint {
     return sum;
 }
 
+/** Sum of payouts from `from` to `to`, leaving out the NFT's own gas change that a trade
+ * contract now forwards after a confirmed delivery (item C): that change used to go from
+ * the NFT straight to the recipient, so payout amounts stay comparable. */
+export function paidPayouts(r: SendMessageResult, from: Address, to: Address): bigint {
+    let sum = 0n;
+    for (const t of r.transactions) {
+        const info = t.inMessage?.info;
+        if (info?.type === 'internal' && info.src.equals(from) && info.dest.equals(to)) {
+            const body = t.inMessage!.body.beginParse();
+            const isChange = body.remainingBits >= 32 && body.preloadUint(32) === 0 && body.skip(32).loadStringTail() === 'NFT transfer: gas change';
+            if (!isChange) sum += info.value.coins;
+        }
+    }
+    return sum;
+}
+
 export async function createSale(env: Env, price: bigint, collection?: Address) {
     const r = await env.market.send(env.seller.getSender(), { value: toNano('0.1') }, {
         $$type: 'CreateSale', queryId: 1n, nft: env.nft.address, collection: collection ?? env.collection.address, price,
