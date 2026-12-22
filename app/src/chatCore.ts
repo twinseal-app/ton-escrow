@@ -164,6 +164,7 @@ export function chatClient(base: string, initData: () => string, fetchImpl: Fetc
         setListingAlerts: (b: { on: false } | { on: true; every: number; kinds: AlertKind[]; maxPrice: string | null }) =>
             call<ListingAlerts>('POST', '/api/listing-alerts', b),
         setSalesRecap: (on: boolean) => call<ListingAlerts>('POST', '/api/sales-recap', { on }),
+        setTradeAlerts: (on: boolean) => call<ListingAlerts>('POST', '/api/trade-alerts', { on }),
         // Locked chat (items 58-60)
         keyLog: (wallet: string) => call<{ entries: any[]; head: string | null; seq: number; pending: any }>('GET', `/api/keys/${encodeURIComponent(wallet)}`),
         keyNonce: () => call<{ nonce: string }>('GET', '/api/keys/nonce'),
@@ -190,7 +191,7 @@ export type ChatClient = ReturnType<typeof chatClient>;
 
 // ---------- new-listing alerts (item 40) ----------
 export type AlertKind = 'username' | 'number' | 'gift' | 'domain';
-export interface ListingAlerts { on: boolean; every: number; kinds: AlertKind[]; maxPrice: string | null; recap?: boolean; available?: boolean; bot?: string | null }
+export interface ListingAlerts { on: boolean; every: number; kinds: AlertKind[]; maxPrice: string | null; recap?: boolean; trades?: boolean; wallet?: string | null; available?: boolean; bot?: string | null }
 export const ALERT_EVERY = [4, 8, 12, 24] as const;
 export const everyText = (h: number) => (h === 24 ? 'Once a day' : `Every ${h} hours`);
 

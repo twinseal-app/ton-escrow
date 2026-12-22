@@ -10,6 +10,7 @@ import {
     ListingReads, RUN_BUDGET, STOP_DATA, confirmText, kindNames, listingCleanup, parseChoice, runListingAlerts, setMeta, RunResult,
 } from './listings';
 import { RECAP_CONFIRM, RECAP_STOP, tradesCleanup } from './sales';
+import { TRADE_CONFIRM, TRADE_STOP, tradeAlertsCleanup, tradeAlertsOff } from './tradeAlerts';
 import { parseTestWallets, statsSummary } from './stats';
 import { fromNano } from '@ton/core';
 
@@ -95,7 +96,8 @@ export async function cleanup(env: Env, t = Math.floor(Date.now() / 1000)): Prom
     const old = `SELECT id FROM chats WHERE last_at < ?1 AND id NOT IN (SELECT chat_id FROM reports)`;
     const n = await env.DB.prepare(`SELECT COUNT(*) AS n FROM (${old})`).bind(cutoff).first<{ n: number }>();
     const gone = `SELECT tg_id FROM users WHERE (wallet IS NULL AND created_at < ?1)
-        OR (wallet IS NOT NULL AND linked_at < ?2 AND NOT EXISTS (SELECT 1 FROM chats c WHERE c.seller = users.wallet OR c.buyer = users.wallet))`;
+        OR (wallet IS NOT NULL AND linked_at < ?2 AND NOT EXISTS (SELECT 1 FROM chats c WHERE c.seller = users.wallet OR c.buyer = users.wallet)
+            AND users.tg_id NOT IN (SELECT tg_id FROM trade_alerts))`;
     // Chats first, so a wallet whose last chat is deleted today is released today too.
     await env.DB.batch([
         env.DB.prepare(`DELETE FROM messages WHERE chat_id IN (${old})`).bind(cutoff),
@@ -113,6 +115,7 @@ export async function cleanup(env: Env, t = Math.floor(Date.now() / 1000)): Prom
         env.DB.prepare('DELETE FROM pending_links WHERE at < ?').bind(t - (num(env.WALLET_MOVE_HOURS, 24) * 3600 + MOVE_WINDOW)),
         listingCleanup(env.DB, t),
         tradesCleanup(env.DB, t),
+        ...tradeAlertsCleanup(env.DB, t),
     ]);
     // Locked chat (items 58, 61): old join requests and waiting devices nobody finished.
     const kdb = env.KEYS_DB ?? env.DB;
@@ -589,7 +592,9 @@ export function createServer(makeReads: (env: Env, hooks?: ReadHooks) => ChainRe
             ? { on: true, every: r.every_h, kinds: kindNames(r.kinds), maxPrice: r.max_price === null ? null : fromNano(BigInt(r.max_price)) }
             : ALERT_DEFAULTS;
         const recap = !!(await env.DB.prepare('SELECT 1 AS x FROM sales_recap WHERE tg_id = ?').bind(tgId).first());
-        return { ...base, recap, available: alertsAvailable(env), bot: env.BOT_USERNAME || null };
+        const trades = !!(await env.DB.prepare('SELECT 1 AS x FROM trade_alerts WHERE tg_id = ?').bind(tgId).first());
+        const w = (await env.DB.prepare('SELECT wallet FROM users WHERE tg_id = ?').bind(tgId).first<{ wallet: string | null }>())?.wallet ?? null;
+        return { ...base, recap, trades: trades && !!w, wallet: w ? show(env, w) : null, available: alertsAvailable(env), bot: env.BOT_USERNAME || null };
     }
 
     async function listingAlertsGet(req: Request, env: Env) {
@@ -672,6 +677,34 @@ export function createServer(makeReads: (env: Env, hooks?: ReadHooks) => ChainRe
         return listingAlertsView(env, id);
     }
 
+    /** Trade alerts (item 84) on or off. Same rules again, plus a confirmed wallet: that is how the server knows which trades are yours. */
+    async function tradeAlertsSet(req: Request, env: Env) {
+        const m = await auth(req, env);
+        const b = await body(req);
+        if (typeof b?.on !== 'boolean') throw new HttpError(400, 'Bad request');
+        const id = m.tg.id;
+        if (!b.on) {
+            await env.DB.batch(tradeAlertsOff(env.DB, id));
+            return listingAlertsView(env, id);
+        }
+        needWallet(m);
+        if (await env.DB.prepare('SELECT 1 AS x FROM trade_alerts WHERE tg_id = ?').bind(id).first()) return listingAlertsView(env, id);
+        if (!(await allow(env, `la:${id}`, LIMITS.listingAlerts.n, LIMITS.listingAlerts.per))) throw new HttpError(429, 'Too many changes. Try again in an hour.');
+        if (!alertsAvailable(env)) throw new HttpError(503, 'Alerts are paused right now. Try again later.', 'alerts-paused');
+        const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM trade_alerts').first<{ n: number }>();
+        if ((n?.n ?? 0) >= num(env.MAX_LISTING_ALERT_USERS, 2000)) throw new HttpError(503, 'Alerts are full right now. Please try again in a few days.', 'alerts-full');
+        const r = await tgCall(env, 'sendMessage', {
+            chat_id: id, text: TRADE_CONFIRM, disable_web_page_preview: true,
+            reply_markup: { inline_keyboard: [[{ text: 'Stop trade alerts', callback_data: TRADE_STOP }]] },
+        });
+        if (r.status === 403 || r.status === 400) {
+            throw new HttpError(409, `@${env.BOT_USERNAME} can't message you yet. Open @${env.BOT_USERNAME} in Telegram, press Start, then try again.`, 'bot-cant-message');
+        }
+        if (r.status !== 200) throw new HttpError(503, "Couldn't reach Telegram just now. Try again in a minute.");
+        await env.DB.prepare('INSERT OR IGNORE INTO trade_alerts (tg_id, created_at) VALUES (?1, ?2)').bind(id, now()).run();
+        return listingAlertsView(env, id);
+    }
+
     /**
      * Telegram calls this when someone taps "Stop alerts" or sends /start or /stop to the bot. Only calls
      * that carry the webhook secret (made from the bot token, never stored) are accepted. Telegram always
@@ -691,11 +724,14 @@ export function createServer(makeReads: (env: Env, hooks?: ReadHooks) => ChainRe
             const replyOk = await allow(env, `bot:${cq.from.id}`, LIMITS.bot.n, LIMITS.bot.per);
             if (cq.data === STOP_DATA) await env.DB.prepare('DELETE FROM listing_alerts WHERE tg_id = ?').bind(cq.from.id).run();
             if (cq.data === RECAP_STOP) await env.DB.prepare('DELETE FROM sales_recap WHERE tg_id = ?').bind(cq.from.id).run();
+            if (cq.data === TRADE_STOP) await env.DB.batch(tradeAlertsOff(env.DB, cq.from.id));
             if (!replyOk) return ok();
             if (cq.data === STOP_DATA) {
                 await tgCall(env, 'answerCallbackQuery', { callback_query_id: cq.id, show_alert: true, text: 'New-listing alerts are off. You can turn them on again in the app: Market → Alerts.' });
             } else if (cq.data === RECAP_STOP) {
                 await tgCall(env, 'answerCallbackQuery', { callback_query_id: cq.id, show_alert: true, text: 'The daily sales recap is off. You can turn it on again in the app: Market → Alerts.' });
+            } else if (cq.data === TRADE_STOP) {
+                await tgCall(env, 'answerCallbackQuery', { callback_query_id: cq.id, show_alert: true, text: 'Trade alerts are off. You can turn them on again in the app: Market → Alerts.' });
             } else {
                 await tgCall(env, 'answerCallbackQuery', { callback_query_id: cq.id });
             }
@@ -709,12 +745,14 @@ export function createServer(makeReads: (env: Env, hooks?: ReadHooks) => ChainRe
             // As above: /stop always stops; only the reply counts against the limit.
             const a = await env.DB.prepare('DELETE FROM listing_alerts WHERE tg_id = ?').bind(msg.from.id).run();
             const r = await env.DB.prepare('DELETE FROM sales_recap WHERE tg_id = ?').bind(msg.from.id).run();
+            const tr = await env.DB.prepare('SELECT 1 AS x FROM trade_alerts WHERE tg_id = ?').bind(msg.from.id).first();
+            await env.DB.batch(tradeAlertsOff(env.DB, msg.from.id));
             if (!(await allow(env, `bot:${msg.from.id}`, LIMITS.bot.n, LIMITS.bot.per))) return ok();
             await tgCall(env, 'sendMessage', {
                 chat_id: msg.from.id,
-                text: a.meta.changes || r.meta.changes
-                    ? 'New-listing alerts and the daily sales recap are off. You can turn them on again in the app: Market → Alerts. (Messages from people you chat with still arrive.)'
-                    : 'You have no new-listing alerts or daily recap on.',
+                text: a.meta.changes || r.meta.changes || tr
+                    ? 'New-listing alerts, trade alerts and the daily sales recap are off. You can turn them on again in the app: Market → Alerts. (Messages from people you chat with still arrive.)'
+                    : 'You have no new-listing alerts, trade alerts or daily recap on.',
             });
             return ok();
         }
@@ -732,7 +770,7 @@ export function createServer(makeReads: (env: Env, hooks?: ReadHooks) => ChainRe
             await tgCall(env, 'sendMessage', {
                 chat_id: msg.from.id, disable_web_page_preview: true,
                 text: 'Welcome to Twinseal: buy and sell Telegram usernames, numbers, gifts and .ton domains with on-chain escrow.\n\n'
-                    + 'Tap Open Twinseal to start. Want to hear about new listings? Turn on alerts in the app: Market → Alerts.\n\n'
+                    + 'Tap Open Twinseal to start. Want to hear about new listings or your own trades? Turn on alerts in the app: Market → Alerts.\n\n'
                     + 'Twinseal never asks you to send GRAM or sign anything outside the app.',
                 reply_markup: { inline_keyboard: [[{ text: 'Open Twinseal', url: `https://t.me/${bot}?startapp=market` }]] },
             });
@@ -1374,6 +1412,7 @@ export function createServer(makeReads: (env: Env, hooks?: ReadHooks) => ChainRe
             if (p === '/api/listing-alerts' && M === 'GET') return json(env, req, await listingAlertsGet(req, env));
             if (p === '/api/listing-alerts' && M === 'POST') return json(env, req, await listingAlertsSet(req, env));
             if (p === '/api/sales-recap' && M === 'POST') return json(env, req, await salesRecapSet(req, env));
+            if (p === '/api/trade-alerts' && M === 'POST') return json(env, req, await tradeAlertsSet(req, env));
             if (p === '/tg/webhook' && M === 'POST') return await telegramUpdate(req, env);
             // Public map file of the daily key check (item 62): anyone can rebuild the root posted on TON.
             if ((m = /^\/keyroot\/(latest|[1-9]\d{0,9})\.json$/.exec(p)) && M === 'GET') {
