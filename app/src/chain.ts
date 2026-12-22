@@ -14,6 +14,7 @@ import { storeStateInit } from '@ton/core';
 import { Sale, SaleState, storeBuy, storeCancelSale, storeChangePrice, storeNftTransfer, storeRetryDelivery } from './contracts/Marketplace_Sale';
 import { Offer, OfferState, storeCloseOffer } from './contracts/Marketplace_Offer';
 import { Deal, DealState, storeDealCommit, storeDealPay, storeDealClose } from './contracts/Marketplace_Deal';
+import { PagedTx, findItemSender } from './itemSender';
 import { CodeInfo, Kind, codeTable, knownContractRefusal, rescueTargetRefusal, tradeAddress, v1Code } from './contractVersions';
 export { rescueTargetRefusal } from './contractVersions';
 
@@ -192,6 +193,13 @@ export function txRescueStray(registry: Address, trade: Address, nft: Address, t
     if (refused) throw new Error(refused);
     const body = beginCell().store(storeRescueStrayVia({ $$type: 'RescueStrayVia', target: trade, queryId: qid(), nft, to })).endCell();
     return { address: registry.toString(), amount: toNano('0.15').toString(), payload: b64(body), summary: `RESCUE: send the item ${nft.toString()} held in trade ${trade.toString()} to ${to.toString()}` };
+}
+
+/** Reads the item's transactions, newest first, up to 5 pages of 100 (anyone can add junk transactions to an item
+ *  by sending it tiny amounts, so one page is not enough: 8-AI whole-picture pass, 22 Dec 2026), for
+ *  itemSenderFromTxs. null = not found in what was read (the page then asks for the separate tick). A failed read throws. */
+export async function itemSender(nft: Address, trade: Address, pages = 5): Promise<Address | null> {
+    return findItemSender((opts) => client.getTransactions(nft, { ...opts, archival: true }).catch(() => client.getTransactions(nft, opts)) as unknown as Promise<PagedTx[]>, trade, pages);
 }
 
 const RETIRED_ADDRS: Address[] = RETIRED_REGISTRIES.map((a) => Address.parse(a));

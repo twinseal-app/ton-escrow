@@ -165,6 +165,8 @@ const legacyAfter = (env: Env) => { const n = Number(env.LEGACY_CONVERT_AFTER ||
 /** Plain (server-readable) sending is over: after the switch date, or once MSG_KEY is gone. */
 const plainClosed = (env: Env, t: number) => env.LEGACY_DONE === '1' || (e2eeOn(env) && legacyAfter(env) !== null && t >= legacyAfter(env)!);
 const PLAIN = `iv NOT IN ('e2ee', 'moved')`;
+/** SQL: no report row names this chat (NOT EXISTS, so a NULL can never turn it off). */
+const NOT_REPORTED = (chat: string) => `NOT EXISTS (SELECT 1 FROM reports r WHERE r.chat_id = ${chat})`;
 const LEGACY_LEFT_TTL = 300;
 
 /**
@@ -193,6 +195,8 @@ async function legacyChatsLeft(env: Env, t: number): Promise<number> {
  * read here are wiped, so a message saved while this ran is never lost without a copy.
  */
 async function convertChat(env: Env, id: string, t: number): Promise<boolean> {
+    // A reported chat is never moved (see convertLegacy); checked here too, and again inside the final batch.
+    if (await env.DB.prepare(`SELECT 1 AS r FROM reports WHERE chat_id = ? LIMIT 1`).bind(id).first()) return false;
     const c = await env.DB.prepare('SELECT * FROM chats WHERE id = ?').bind(id).first<any>();
     const rows = (await env.DB.prepare(`SELECT id, seq, from_wallet, ciphertext, iv, created_at FROM messages WHERE chat_id = ? AND ${PLAIN} ORDER BY seq`).bind(id).all<any>()).results;
     if (!rows.length) return false;
@@ -210,11 +214,13 @@ async function convertChat(env: Env, id: string, t: number): Promise<boolean> {
         const { state } = await loadLog(env, wallet);
         if (!state.account) continue; // never set up locked chat: their copy ends here (they had the notice)
         const blob = await sealLegacy(crypto.subtle, fromB64url(state.account.pk), { v: 1, chat: id, items });
-        stmts.push(env.DB.prepare('INSERT OR REPLACE INTO legacy_sections (chat_id, wallet, account_pk, blob, created_at) VALUES (?, ?, ?, ?, ?)')
+        stmts.push(env.DB.prepare(`INSERT OR REPLACE INTO legacy_sections (chat_id, wallet, account_pk, blob, created_at) SELECT ?1, ?2, ?3, ?4, ?5 WHERE ${NOT_REPORTED('?1')}`)
             .bind(id, wallet, state.account.pk, b64url(blob), t));
     }
     const lastSeq = rows[rows.length - 1].seq;
-    stmts.push(env.DB.prepare(`UPDATE messages SET ciphertext = '', iv = 'moved' WHERE chat_id = ? AND seq <= ? AND ${PLAIN}`).bind(id, lastSeq));
+    // The report check runs inside the same batch (one transaction): a report filed while this chat was being
+    // read still stops the wipe (8-AI whole-picture pass, 22 Dec 2026).
+    stmts.push(env.DB.prepare(`UPDATE messages SET ciphertext = '', iv = 'moved' WHERE chat_id = ?1 AND seq <= ?2 AND ${PLAIN} AND ${NOT_REPORTED('?1')}`).bind(id, lastSeq));
     await env.DB.batch(stmts);
     return true;
 }
@@ -222,7 +228,10 @@ async function convertChat(env: Env, id: string, t: number): Promise<boolean> {
 export async function convertLegacy(env: Env, t: number, limit = 20): Promise<number> {
     const after = legacyAfter(env);
     if (!e2eeOn(env) || env.LEGACY_DONE === '1' || after === null || t < after) return 0;
-    const { results } = await env.DB.prepare(`SELECT DISTINCT chat_id FROM messages WHERE ${PLAIN} LIMIT ?`).bind(limit).all<{ chat_id: string }>();
+    // A reported chat is kept as it is until the report is handled (the Terms promise this, and the owner reads
+    // the reported messages from the server's copy): it is moved only once its report row is gone (8-AI review,
+    // 21 Dec 2026). It still counts in legacyChatsLeft, so LEGACY_DONE waits for it.
+    const { results } = await env.DB.prepare(`SELECT DISTINCT chat_id FROM messages m WHERE ${PLAIN} AND ${NOT_REPORTED('m.chat_id')} LIMIT ?`).bind(limit).all<{ chat_id: string }>();
     let done = 0;
     for (const { chat_id: id } of results) {
         // One chat that fails must not stop the others (whole-system review, 13 Dec 2026): it stays as it is
@@ -1408,7 +1417,7 @@ export function createServer(makeReads: (env: Env, hooks?: ReadHooks) => ChainRe
                 // Daily key check (item 62): today's root; the GitHub publisher job posts it on TON.
                 ctx.waitUntil(makeDailyRoot(env, now()).then((r) => console.log('key root', r ? r.n : 'not due')).catch((e) => console.log('key root failed', redact(e?.message))));
                 // Private website visitor count (item 50): sum up yesterday and send the owner one line.
-                ctx.waitUntil(visitsMove(env.DB, env.SITE_DB, now()).then(() => visitsDaily(env.SITE_DB ?? env.DB, now(), env.BOT_TOKEN ? ownerId(env.REPORTS_TO) : null, async (chatId, text) =>
+                ctx.waitUntil(visitsMove(env.DB, env.SITE_DB, now()).catch((e) => { console.log('website visits move failed', redact(e?.message)); return 0; }).then(() => visitsDaily(env.SITE_DB ?? env.DB, now(), env.BOT_TOKEN ? ownerId(env.REPORTS_TO) : null, async (chatId, text) =>
                     (await tgCall(env, 'sendMessage', { chat_id: chatId, text, disable_web_page_preview: true })).status === 200))
                     .then((sent) => console.log('website visits', sent ? 'sent' : 'not sent'))
                     .catch((e) => console.log('website visits failed', redact(e?.message))));

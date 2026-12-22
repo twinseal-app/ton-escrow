@@ -111,7 +111,7 @@ jobs:
       # they expire. config/registry.<network>.json may list such older registries under "retired"; each gets
       # its own sweep with its own state file (a state file only fits the registry it was made for).
       - name: Sweep older registries
-        if: always() && steps.check.outputs.ready == 'true'
+        if: ${{ !cancelled() && steps.check.outputs.ready == 'true' }}
         env:
           RUN_ONCE: '1'
           OLDER_SWEEP: '1'

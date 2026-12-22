@@ -80,7 +80,9 @@ export async function sellerStillHolds(reads: ChainReads, chat: { nft: string; s
         registryVersion(st.registry, registry) === ver && st.cfg.nft.equals(nft) && (await tradeAddress(kind, ver, st.registry, st.id, st.cfg)).equals(info.owner);
     if (code && SALE_CODE_HASHES[code]) {
         const st = await reads.saleState(info.owner);
-        return !!st && st.deployed && !st.closed && (await genuine('sale', SALE_CODE_HASHES[code], st)) && st.cfg.seller.toRawString() === chat.seller;
+        // A listing that never went live (no proper deposit) holds no item of the seller's: an item sitting in it was
+        // sent by mistake, maybe by someone else, so it doesn't make the lister its seller (8-AI whole-picture pass, 22 Dec 2026).
+        return !!st && st.deployed && st.active && !st.closed && (await genuine('sale', SALE_CODE_HASHES[code], st)) && st.cfg.seller.toRawString() === chat.seller;
     }
     if (code && DEAL_CODE_HASHES[code]) {
         // An open deal between exactly these two people (the seller put the item in; the buyer still has to pay).
@@ -130,7 +132,8 @@ export async function resolveItem(reads: ChainReads, nftInput: string, opts: { r
     if (code && SALE_CODE_HASHES[code]) {
         const ver = SALE_CODE_HASHES[code];
         const st = await reads.saleState(owner);
-        if (!st || !st.deployed || st.closed || registryVersion(st.registry, opts.registry) !== ver || !st.cfg.nft.equals(nft)) {
+        // Only a live listing (never-live: the item in it was sent by mistake, see sellerStillHolds).
+        if (!st || !st.deployed || !st.active || st.closed || registryVersion(st.registry, opts.registry) !== ver || !st.cfg.nft.equals(nft)) {
             throw new ChainCheckError('Could not confirm this listing');
         }
         // Anyone can deploy our code with hand-made data; only the address the registry derives is genuine.

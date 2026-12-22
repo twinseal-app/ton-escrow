@@ -1,6 +1,6 @@
 # Internal security review (pre-audit)
 
-Date: 2026-12-03, last updated 2026-12-16 (whole-system review finished) · Scope: `contracts/*.tact` (about 600 lines, 4 contracts + shared code) · Compiler: Tact 1.6.13
+Date: 2026-12-03, last updated 2026-12-22 (review of every change since the whole-system review) · Scope: `contracts/*.tact` (about 600 lines, 4 contracts + shared code) · Compiler: Tact 1.6.13
 
 **This is an internal review by the developer, not an independent audit.** It combines free scanner
 results, a TON audit checklist pass, seven rounds of review (the last by five AI systems: Claude, ChatGPT,
@@ -14,6 +14,39 @@ Every change that makes Twinseal safer, by day, newest first. Dates are Singapor
 change went live. Days with no security change are left out. Each entry is short; the full details are in the
 sections further down. Rules for this log: only facts, nothing called "audited" or "fully secure", and no details
 of a weakness until it is fixed. Twinseal's contracts have **not** had a professional audit yet.
+
+### 22 Dec 2026
+- **Eight-AI review of every change since 16 Dec.** Eight AIs (Claude, ChatGPT, Gemini, Grok, DeepSeek,
+  Perplexity, Mistral and Meta AI) read every changed line from `44ce335` to `dcae553` (contract version 2, the
+  app, keeper, chat server, website and workflows; compiler output, lockfiles, tests and docs left out) in 9 parts,
+  each answered by all eight and argued until all agreed. All 8 old (version 1) trade addresses were re-derived
+  from the chain and match. No way to lose or take GRAM or items was found. Fixes, each with a test:
+  - The owner's rescue page shows the wallet that really sent the item into the trade (read from the item's own
+    transfers), needs a separate tick to send anywhere else, checks it again right before preparing, and asks for
+    characters 5-10 as well as the last 6 of the destination; it warns that rescuing a never-live listing's item
+    also closes the listing and refunds the lister.
+  - The website sends every `*.twinseal-home.pages.dev` address to twinseal.app, so `/check` can't be used outside
+    the per-IP limit on the twinseal.app zone.
+  - Moving the website's visit and check numbers to its own database can't add the same rows twice (a marker is
+    written in the same batch), and a failed move no longer skips the owner's daily report.
+  - A reported chat's older readable messages are not moved into locked chat until the report is handled (checked
+    again inside the same database transaction, so a report filed during the move also counts).
+  - The chat server no longer treats a listing that never went live as its lister holding the item (an item sent
+    into such a listing by mistake can't make the lister look like its seller in chat).
+  - The rescue page reads up to 500 of the item's transactions, so junk transfers can't hide the real sender.
+  - The mainnet app build refuses any branch except `main`; the older-registry keeper sweep no longer runs after
+    a manual cancel.
+  - Wording: "Admins can't take a trade's GRAM or item" with the one rescue exception; the locked-chat headline
+    says both people must turn it on; the Terms date matches the last change.
+  Known limits (Low or Info, accepted): a rescue still relies on the owner checking the requester's proof (the
+  page now shows the on-chain sender); the trade's `nftRescued` flag is set when the rescue is ordered, before the
+  item is confirmed delivered (owner-only, recoverable); someone holding both the key-check publisher's key and
+  control of the chat server could hide a device removal from the daily key check; whoever controls the chat
+  worker can read the website's visitor-code salt for days still stored (the same as before the split); the old
+  app address `twinseal.pages.dev` stays an allowed chat origin until 20 Jan 2027; older Cloudflare deployment
+  addresses keep the code they were built with (the owner can delete old deployments). Tests:
+  `tests/RescueProof.spec.ts`, `tests/SiteCounter.spec.ts`, `tests/SiteVisits.spec.ts`, `tests/E2eeSession.spec.ts`,
+  `tests/AppReview12.spec.ts`.
 
 ### 20 Dec 2026
 - **New contract version (v2): stray items.** An item that reached a Sale, Offer or Deal contract without the

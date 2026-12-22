@@ -16,13 +16,16 @@
 // project as VISITS; without it, or if anything fails, nothing is counted and the page is the same.
 // It runs after the page is sent (waitUntil), so it never slows the page down.
 
-// Own domain (item 8, 16 Dec 2026): the website's one address is https://twinseal.app. Requests for the home
-// page or /check that arrive at www.twinseal.app or at the old twinseal-home.pages.dev address are sent there
-// with a permanent redirect. This also means the per-IP limit on /check (a Cloudflare rule on the twinseal.app
-// zone) can't be dodged by using the old address. Preview copies (<branch>.twinseal-home.pages.dev) are not
-// redirected, so they can still be tested before a merge.
+// Own domain (item 8, 16 Dec 2026): the website's one address is https://twinseal.app. Every request (any path)
+// that arrives at www.twinseal.app, at the old twinseal-home.pages.dev address, or at any
+// <name>.twinseal-home.pages.dev address (each deployment's own address, and branch copies) is sent there with a
+// permanent redirect. So the per-IP limit on /check (a Cloudflare rule on the twinseal.app zone) can't be dodged
+// through a pages.dev address (8-AI review, 21 Dec 2026: before, deployment addresses were served as they are).
+// Deployments made before this keep their own older copy of this file (the owner can delete old deployments).
 const SITE_HOST = 'twinseal.app';
 const OLD_HOSTS = new Set(['www.twinseal.app', 'twinseal-home.pages.dev']);
+const OLD_SUFFIX = '.twinseal-home.pages.dev';
+const isOldHost = (host) => { const h = String(host || '').toLowerCase().replace(/\.$/, ''); return OLD_HOSTS.has(h) || h.endsWith(OLD_SUFFIX); };
 
 const STATS_URL = 'https://twinseal-chat.dwu-gamess.workers.dev/api/stats';
 const RECORD_URL = 'https://t.me/TwinsealBot?startapp=record';
@@ -713,7 +716,7 @@ export default {
     async fetch(request, env, ctx) {
         const url = new URL(request.url);
         const { pathname } = url;
-        if (OLD_HOSTS.has(url.hostname.toLowerCase())) {
+        if (isOldHost(url.hostname)) {
             return secure(new Response(null, { status: 301, headers: { Location: 'https://' + SITE_HOST + pathname + url.search, 'Cache-Control': 'public, max-age=86400' } }));
         }
         if ((pathname === '/check' || pathname === '/check/') && (request.method === 'GET' || request.method === 'HEAD')) return handleCheck(request, env, ctx);

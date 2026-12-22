@@ -91,7 +91,12 @@ which must return nothing.
    environment `wallets` secret `KEYROOT_MNEMONIC_MAINNET`; top it up, about 1 GRAM lasts months; job
    `.github/workflows/keyroot.yml`). Owner follow-ups: after test devices pair the new ones, remove the test origin
    from `FRONTEND_ORIGINS`, delete `E2EE_TESTERS`, turn preview builds off (item 73); from 4 Jan 2027 wait for
-   `/health` `legacyChatsLeft` 0, delete secret `MSG_KEY`, set `LEGACY_DONE = "1"` (item 64).
+   `/health` `legacyChatsLeft` 0, delete secret `MSG_KEY` (and every other copy of it), set `LEGACY_DONE = "1"`
+   (item 64). A reported chat is not moved until its report row is deleted (handled, or automatically after 180
+   days), so `legacyChatsLeft` only reaches 0 once open reports are handled (22 Dec 2026 review). On or after
+   20 Jan 2027: remove `https://twinseal.pages.dev` from `FRONTEND_ORIGINS` in `chat-server/wrangler.toml` (keep the
+   twinseal.pages.dev Pages project itself: wallets read the TON Connect manifest there). Optional: delete old
+   Cloudflare deployments of twinseal and twinseal-home (each keeps the code it was built with).
 3. **X account (item 9, done 9 Dec 2026):** https://x.com/TwinsealApp, made by the owner with Google sign-in.
    It has the logo, a header (files in `app/public/brand/`), the bio with @TwinsealBot and the link
    twinseal.pages.dev. No posts yet. Passkey setup was skipped; the owner can add one under X security settings.

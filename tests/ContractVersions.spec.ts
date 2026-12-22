@@ -141,6 +141,14 @@ describe('contract versions: chat server', () => {
         expect(await sellerStillHolds(f2.reads, chat, NEW)).toBe(false);
         await expect(resolveItem(f2.reads, a(20).toString(), { registry: NEW, collections: [COL] })).rejects.toThrow('Could not confirm this listing');
     });
+    it('a listing that never went live (an item sent into it by mistake) does not make the lister its seller (8-AI whole-picture pass, 22 Dec 2026)', async () => {
+        for (const ver of [1, 2] as const) {
+            const f = fake(); const at = await list(f, ver, ver === 1 ? OLD : NEW);
+            f.sales.set(at.toRawString(), { ...f.sales.get(at.toRawString()), active: false });
+            expect(await sellerStillHolds(f.reads, chat, NEW)).toBe(false);
+            await expect(resolveItem(f.reads, a(20).toString(), { registry: NEW, collections: [COL] })).rejects.toThrow('Could not confirm this listing');
+        }
+    });
     it('a registry that is neither is refused', async () => {
         const f = fake(); await list(f, 2, a(99));
         expect(await sellerStillHolds(f.reads, chat, NEW)).toBe(false);
@@ -170,7 +178,7 @@ describe('item 78 review: pull-back and rescue in the app', () => {
         expect(rs).toContain('const again = await readNow(res.addr, res.own ? null : res.nft);');
         expect(rs).toContain('if (n !== seq.current) return;');
         // Either form of the address (as wallets and Tonviewer show it), exactly 6 characters.
-        expect(rs).toContain("const confirmed = !!full && typed.length === 6 && (typed === full.slice(-6) || typed === plain.slice(-6));");
+        expect(rs).toContain("const confirmed = !!full && typed.length === 6 && (typed === full.slice(-6) || typed === plain.slice(-6))");
         // The destination is checked again against the fresh read and against what it is on chain.
         expect(rs).toContain('const bad = rescueTargetRefusal(again.st.s.registry, again.addr, again.nft, toA) ?? await destinationContractRefusal(toA);');
         // Nothing the order is built from can be edited while it is being prepared.
@@ -179,7 +187,7 @@ describe('item 78 review: pull-back and rescue in the app', () => {
         expect(ch).toContain("return knownContractRefusal(to, false, retired, hash, hash ? await knownCodes() : {});");
         expect(ch).toContain("if (registryVersion(to) !== null || retired.some((r) => r.equals(to))) return knownContractRefusal(to, true, retired, null, {});");
         // Checked as soon as it is typed too, and the same order is not offered twice by accident (round 2).
-        expect(rs).toContain('const ready = !!res && !!res.rec && !refusal && !!toA && !target && destDone && !destBad && confirmed;');
+        expect(rs).toContain('const ready = !!res && !!res.rec && !refusal && !!toA && !target && destDone && !destBad && confirmed && destinationOk;');
         expect(rs).toContain('const destDone = !!dest && dest.to === full;');
         expect(rs).toContain("destinationContractRefusal(Address.parse(full)).then((bad) => { if (live) setDest({ to: full, bad }); }");
         expect(rs).toContain("() => { if (live) setDest({ to: full, bad: null }); }); // unknown: prepare checks again, fail-closed");
@@ -238,6 +246,16 @@ describe('item 78 review: version table and rescue destinations', () => {
         const cfg = readFileSync('app/src/config.ts', 'utf8');
         expect(cfg).toContain("? ['EQDgx_VvK8KsGBJ3w3safD1H8DPZp-uwK7gHbEanMwoW2_mR', ...LEGACY_REGISTRIES.map((r) => r.toString())] : [];");
         expect(readFileSync('scripts/contractVersions.ts', 'utf8')).toContain('(V1_REGISTRY_LIST in app/src/config.ts)');
+    });
+    it('the version 1 registry list is the same in the app, the scripts/chat server and the keeper config (8-AI whole-picture pass, 22 Dec 2026)', () => {
+        const app = readFileSync('app/src/config.ts', 'utf8').match(/const V1_REGISTRY_LIST: string\[\] = NETWORK === 'mainnet' \? (\[[^\]]*\])/)![1];
+        const appList = JSON.parse(app.replace(/'/g, '"')) as string[];
+        const scripts = readFileSync('scripts/contractVersions.ts', 'utf8').match(/export const V1_REGISTRIES: Address\[\] = (\[[^\]]*\])/)![1];
+        const scriptList = JSON.parse(scripts.replace(/'/g, '"')) as string[];
+        const retired = JSON.parse(readFileSync('config/registry.mainnet.json', 'utf8')).retired as string[];
+        const raw = (l: string[]) => l.map((x) => Address.parse(x).toRawString()).sort();
+        expect(raw(appList)).toEqual(raw(scriptList));
+        expect(raw(retired)).toEqual(raw(scriptList));
     });
     it('the older-registry sweep never runs the current registry a second time', () => {
         const y = readFileSync('.github/workflows/keeper.yml', 'utf8');
