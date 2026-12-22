@@ -60,7 +60,7 @@ describe('website trade counter (item 45)', () => {
         expect(text).toContain('https://t.me/TwinsealBot?startapp=record');
         expect(text).toContain('11 trades completed on mainnet so far, counted from the blockchain, including our own early test trades.');
         expect(text).not.toMatch(/real users|real trades|different people/i);
-        expect(text).not.toContain('4 completed sales');
+        expect(text).not.toContain('5 completed sales');
         expect(text).not.toContain('<!--trade-counter-->');
         expect(res.headers.get('Content-Security-Policy')).toContain("default-src 'none'");
         stats = { completed: 1234567, gram: '98765.5', updated: 1797000000 };
