@@ -1,6 +1,7 @@
 name: Keeper (refund expired offers and deals)
 
-# Runs every 15 minutes. Closes expired offers and OTC deals so deposits go back
+# keeper-timer.yml starts this about every 15-20 minutes. The schedule below is the backup: GitHub often runs it
+# hours late. Closes expired offers and OTC deals so deposits go back
 # to their owners. The keeper wallet only pays gas (~0.05 TON per close); it can
 # never receive or move user funds.
 on:

@@ -1,0 +1,64 @@
+name: Keeper timer (starts the refund bot on time)
+
+# GitHub starts scheduled jobs late: from 17 to 22 Dec 2026 the keeper's "every 15 minutes" really ran 2 to 10
+# hours apart. Jobs that are started directly are not held back like that, so this small job waits
+# 15 minutes, starts the keeper, then starts itself again.
+#
+# - The wait is the "wait timer" of the GitHub Environment "keeper-timer" (owner setting). GitHub does the
+#   waiting, so no machine runs or is used up meanwhile.
+# - It holds no wallet words and no other secret, and runs no code from this repository or any library. Its only
+#   right is GitHub's own short-lived token for starting jobs, which stops working when the job ends.
+# - If the chain ever breaks, the hourly schedule below starts it again. The keeper's own schedule in keeper.yml
+#   stays as a second backup.
+# To stop it: Actions -> this workflow -> "..." -> Disable workflow.
+on:
+  schedule:
+    - cron: '7 * * * *'
+  workflow_dispatch: {}
+  push:
+    branches: [main]
+    paths: ['.github/workflows/keeper-timer.yml']
+
+permissions: {}
+
+# One chain only. A second start waits behind the running one, and a newer waiting start replaces an older one,
+# so extra starts never add up.
+concurrency:
+  group: keeper-timer
+  cancel-in-progress: false
+
+jobs:
+  tick:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write   # start keeper.yml and this workflow; read the wait timer
+    environment:
+      name: keeper-timer
+      deployment: false
+    steps:
+      - name: Start the keeper, then the next timer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          # Without a wait timer this job would start itself again and again without a pause. Stop instead.
+          wait=$(gh api "repos/$REPO/environments/keeper-timer" --jq '[.protection_rules[]? | select(.type == "wait_timer") | .wait_timer] | max // 0') || wait=''
+          case "$wait" in ''|*[!0-9]*) echo "::error::Could not read the wait timer of the environment keeper-timer, so the timer stops here. The hourly schedule tries again."; exit 1;; esac
+          if [ "$wait" -lt 10 ]; then
+            echo "::error::The environment keeper-timer needs a wait timer of 15 minutes (Settings, Environments, keeper-timer). The timer stops here."
+            exit 1
+          fi
+          start() {
+            for pause in 5 20 60 0; do
+              if gh api -X POST "repos/$REPO/actions/workflows/$1/dispatches" -f ref=main; then echo "Started $1"; return 0; fi
+              sleep "$pause"
+            done
+            echo "::error::Could not start $1"; return 1
+          }
+          # A keeper that could not be started must not end the chain: the next timer tries again.
+          fail=0
+          start keeper.yml || fail=1
+          start keeper-timer.yml || fail=1
+          exit $fail
