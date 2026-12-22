@@ -6,7 +6,7 @@
 import { BETA_CAP_TEXT, BOT_USERNAME, NETWORK, APP_NAME, CHAT_API, E2EE_ON } from '../config';
 
 const CHAT = !!CHAT_API;
-const UPDATED = '17 December 2026';
+const UPDATED = '22 December 2026';
 /** Keep in step with ARCHIVE_DAYS and RETENTION_DAYS in chat-server/wrangler.toml. */
 const CHAT_ARCHIVE_DAYS = 30;
 const CHAT_KEEP_DAYS = 365;
