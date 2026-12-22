@@ -10,6 +10,7 @@ import {
 } from './chain';
 import { Item, StatusCard, nameOf, useNames, useSend } from './ui/common';
 import { RecordPage, useRecord } from './ui/Record';
+import { AlertsButton } from './ui/ListingAlerts';
 import { ItemPage, Market, MarketSkeleton, OfferForm, useChecks } from './ui/Market';
 import { PrivateDealForm, SellFlow, cancelListingMsg, lockMsg } from './ui/Sell';
 import { MyTrades, useMyTrades } from './ui/MyTrades';
@@ -362,7 +363,7 @@ function Main() {
     const me = useTonAddress();
     const [tcui] = useTonConnectUI();
     useEffect(() => { tcui.setConnectionNetwork(CHAIN_ID); }, [tcui]);
-    const [tab, setTab] = useState<Tab>(startParamDeal() ? 'trades' : 'market');
+    const [tab, setTab] = useState<Tab>(startParamDeal() || startParam() === 'trades' ? 'trades' : 'market') // 'trades': the button in a trade alert;
     const [overlay, setOverlay] = useState<Overlay>(() => {
         if (startOnTerms()) return { kind: 'terms' };
         if (startParam() === 'record') return { kind: 'record' }; // "See the on-chain record" in the daily sales recap
@@ -602,7 +603,8 @@ function Main() {
                         <span aria-hidden="true">›</span>
                     </button>
                 )}
-                {me && !ready ? <MarketSkeleton label="Checking your trades…" rows={2} /> : <MyTrades me={me} rows={rows} names={names} onNewOffer={() => setOverlay({ kind: 'offer' })} />}
+                {me && !ready ? <MarketSkeleton label="Checking your trades…" rows={2} /> : <MyTrades me={me} rows={rows} names={names} onNewOffer={() => setOverlay({ kind: 'offer' })} fromAlert={startParam() === 'trades'} />}
+                <AlertsButton me={me} hint="Get a message from the bot when something here sells or needs you." />
             </div>
         );
     } else {
@@ -621,7 +623,7 @@ function Main() {
                         </div>
                     );
                 })}
-                <Market sales={sales} names={names} checks={checks} onOpen={(item) => setOverlay({ kind: 'item', item })} updated={updated} refreshing={refreshing} onRefresh={reload} rec={rec} onRecord={() => setOverlay({ kind: 'record' })} onOfferFor={(q) => setOverlay({ kind: 'offer', initial: q })} stale={!ready} />
+                <Market me={me} sales={sales} names={names} checks={checks} onOpen={(item) => setOverlay({ kind: 'item', item })} updated={updated} refreshing={refreshing} onRefresh={reload} rec={rec} onRecord={() => setOverlay({ kind: 'record' })} onOfferFor={(q) => setOverlay({ kind: 'offer', initial: q })} stale={!ready} />
             </div>
         );
     }

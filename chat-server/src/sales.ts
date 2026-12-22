@@ -18,6 +18,7 @@ import { Kind, V1_REGISTRIES, registryVersion, tradeAddress, v1Hash } from '../.
 import { KIND_WORD, gram, itemLabel, kindOf } from './items';
 import type { RunDeps } from './listings';
 import { countTrade } from './stats';
+import { OpenTrade, anyoneListening, completedAlert, openTradeAlerts } from './tradeAlerts';
 
 export type TradeKind = 'sale' | 'offer' | 'deal';
 type DB = RunDeps['db'];
@@ -94,7 +95,7 @@ export async function lookBack(d: RunDeps, t: number) {
 }
 
 /** `parties`: the known sides of a sold trade (used only to leave out the owner's test trades). */
-type Outcome = { state: 'open' } | { state: 'gone' } | { state: 'sold'; nft: Address; collection: Address; price: bigint; parties: Address[] };
+type Outcome = { state: 'open'; now: OpenTrade } | { state: 'gone' } | { state: 'sold'; nft: Address; collection: Address; price: bigint; parties: Address[] };
 
 /** What became of this trade? Genuine contracts only (our registry, the derived address). */
 export async function tradeOutcome(d: Pick<RunDeps, 'reads' | 'registry'>, address: Address, kind: TradeKind): Promise<Outcome | null> {
@@ -103,7 +104,7 @@ export async function tradeOutcome(d: Pick<RunDeps, 'reads' | 'registry'>, addre
         const st = await r.saleState(address);
         if (!st) return null;
         if (!(await ours('sale', address, d.registry, st))) return { state: 'gone' };
-        if (!st.closed) return { state: 'open' };
+        if (!st.closed) return { state: 'open', now: { kind: 'sale', seller: st.cfg.seller } };
         return st.nftTo && !st.nftTo.equals(st.cfg.seller) ? { state: 'sold', nft: st.cfg.nft, collection: st.cfg.collection, price: st.price, parties: [st.cfg.seller, st.nftTo] } : { state: 'gone' };
     }
     if (kind === 'offer') {
@@ -111,14 +112,17 @@ export async function tradeOutcome(d: Pick<RunDeps, 'reads' | 'registry'>, addre
         const st = await r.offerState(address);
         if (!st) return null;
         if (!(await ours('offer', address, d.registry, st))) return { state: 'gone' };
-        if (!st.closed) return { state: 'open' };
+        if (!st.closed) return { state: 'open', now: { kind: 'offer', nft: st.cfg.nft, collection: st.cfg.collection, price: st.cfg.price, expiry: Number(st.cfg.expiry), buyer: st.cfg.buyer } };
         // The offer does not record who accepted it: only its buyer is known.
         return st.nftTo && st.nftTo.equals(st.cfg.buyer) ? { state: 'sold', nft: st.cfg.nft, collection: st.cfg.collection, price: st.cfg.price, parties: [st.cfg.buyer] } : { state: 'gone' };
     }
     const st = await r.dealState(address);
     if (!st) return null;
     if (!(await ours('deal', address, d.registry, st))) return { state: 'gone' };
-    if (!st.closed) return { state: 'open' };
+    if (!st.closed) {
+        return { state: 'open', now: { kind: 'deal', nft: st.cfg.nft, collection: st.cfg.collection, price: st.cfg.price, expiry: Number(st.cfg.expiry), seller: st.cfg.seller, buyer: st.cfg.buyer,
+            sellerDeposited: st.sellerDeposited, buyerPaid: st.buyerPaid, buyerCommitted: st.buyerCommitted } };
+    }
     return st.nftTo && st.nftTo.equals(st.cfg.buyer) ? { state: 'sold', nft: st.cfg.nft, collection: st.cfg.collection, price: st.cfg.price, parties: [st.cfg.seller, st.cfg.buyer] } : { state: 'gone' };
 }
 
@@ -130,6 +134,7 @@ const NOT_FOUND_GIVE_UP = 86400;     // a trade that can't be read as ours for a
 export async function checkTrades(d: RunDeps, t: number): Promise<number> {
     if (!d.reads) return 0;
     let sold = 0;
+    const alerts = await anyoneListening(d.db); // trade alerts (item 84): nobody has them on = no extra reads
     const { results } = await d.db.prepare(`SELECT address, kind, seen_at, seen_open, fresh FROM trades WHERE state = 'open' AND next_check <= ? ORDER BY next_check LIMIT ?`)
         .bind(t, TRADE_CHECKS_PER_RUN).all<{ address: string; kind: TradeKind; seen_at: number; seen_open: number; fresh: number }>();
     for (const row of results) {
@@ -149,7 +154,14 @@ export async function checkTrades(d: RunDeps, t: number): Promise<number> {
             continue;
         }
         if (out.state === 'open') {
-            await d.db.prepare('UPDATE trades SET seen_open = 1, next_check = ?2 WHERE address = ?1').bind(row.address, t + TRADE_RECHECK).run();
+            let next = t + TRADE_RECHECK;
+            if (alerts) {
+                try { next = await openTradeAlerts(d, row.address, out.now, t, (nft, collection) => soldItem(d, nft, collection), TRADE_RECHECK); } catch (e) {
+                    if (e instanceof ChainUnavailable) break; // try again next run
+                    console.log('trade alert check failed', row.address.slice(0, 12), String((e as any)?.message || e).slice(0, 120));
+                }
+            }
+            await d.db.prepare('UPDATE trades SET seen_open = 1, next_check = ?2 WHERE address = ?1').bind(row.address, next).run();
             continue;
         }
         if (out.state === 'gone') {
@@ -173,7 +185,9 @@ export async function checkTrades(d: RunDeps, t: number): Promise<number> {
         }
         const mark = d.db.prepare("UPDATE trades SET state = 'sold', sold_at = ?2, label = ?3, item_kind = ?4, price = ?5 WHERE address = ?1")
             .bind(row.address, t, item.label, item.kind, Number(out.price));
-        await d.db.batch(counted ? [counted, mark] : [mark]);
+        // Queued together with the change of state, so a sale is announced exactly once.
+        const tell = alerts ? [completedAlert(d.db, row.address, row.kind, out.parties, item, out.price, t)] : [];
+        await d.db.batch([...(counted ? [counted] : []), mark, ...tell]);
         sold++;
     }
     return sold;

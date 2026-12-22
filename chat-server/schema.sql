@@ -180,6 +180,29 @@ CREATE TABLE IF NOT EXISTS sales_recap (
 );
 CREATE INDEX IF NOT EXISTS idx_sales_recap_next ON sales_recap(next_at);
 
+-- Item 84 (22 Dec 2026): trade alerts (your item sold, an offer, your turn, a refund). People who turned them on
+-- (off = no row). Their wallet is NOT stored here: it is looked up in `users` when something happens.
+CREATE TABLE IF NOT EXISTS trade_alerts (
+  tg_id      INTEGER PRIMARY KEY,
+  created_at INTEGER NOT NULL
+);
+-- Which alert about which trade was queued or sent to whom, so the same one never goes out twice. Deleted a week
+-- later once the trade is over, and at once when the person turns trade alerts off.
+CREATE TABLE IF NOT EXISTS trade_alert_log (
+  address   TEXT NOT NULL,           -- the trade contract, raw form
+  event     TEXT NOT NULL,           -- 'sold', 'bought', 'offer', 'lock', 'pay', 'refund'
+  tg_id     INTEGER NOT NULL,        -- 0 = the item's holder has no alerts on (looked at again later)
+  label     TEXT,                    -- the item's on-chain name
+  item_kind INTEGER,
+  price     INTEGER NOT NULL,        -- nanoGRAM
+  expiry    INTEGER,
+  at        INTEGER NOT NULL,
+  sent_at   INTEGER,                 -- NULL = still to be sent
+  PRIMARY KEY (address, event, tg_id)
+);
+CREATE INDEX IF NOT EXISTS idx_trade_alert_log_send ON trade_alert_log(sent_at, at);
+CREATE INDEX IF NOT EXISTS idx_trade_alert_log_tg ON trade_alert_log(tg_id, at);
+
 -- Public trade counter (item 44): one row per completed Twinseal trade, kept for good (public blockchain
 -- data: the trade contract, its kind and price; no people, no wallets). The owner's own test trades
 -- (secret TEST_WALLETS) are left out. stats_queue holds trades from the registry's history still to be read.

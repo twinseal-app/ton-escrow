@@ -19,6 +19,7 @@ import { registryVersion, tradeAddress } from '../../scripts/contractVersions';
 import { KIND, KIND_WORD, itemLabel, kindOf, gram } from './items';
 import { checkTrades, lookBack, noteTrade, sendRecaps, tradeKind } from './sales';
 import { statsRun } from './stats';
+import { sendTradeAlerts } from './tradeAlerts';
 export { TG_USERNAMES, TG_NUMBERS, TON_DNS, KIND, ALL_KINDS, kindOf, telemintLabel, domainLabel } from './items';
 export type { KindName } from './items';
 import type { KindName } from './items';
@@ -134,7 +135,7 @@ export interface RunDeps {
     /** The owner's own test wallets (secret TEST_WALLETS): their trades are left out of the public count. */
     testWallets?: Address[];
 }
-export interface RunResult { found: number; listed: number; dropped: number; sent: number; quiet: number; removed: number; sold: number; recaps: number; outside: number }
+export interface RunResult { found: number; listed: number; dropped: number; sent: number; quiet: number; removed: number; sold: number; recaps: number; trades: number; outside: number }
 
 export async function meta(db: RunDeps['db'], key: string): Promise<string | null> {
     return (await db.prepare('SELECT value FROM meta WHERE key = ?').bind(key).first<{ value: string }>())?.value ?? null;
@@ -306,9 +307,10 @@ export async function runListingAlerts(d: RunDeps, t = Math.floor(Date.now() / 1
         if (!(e instanceof ChainUnavailable)) throw e;
         console.log('listing alerts: blockchain not readable now; trying again next run');
     }
+    const trades = await sendTradeAlerts(d, t); // first: these are about people's own trades
     const s = await send(d, t);
     const r = await sendRecaps(d, t);
-    return { found, listed, dropped, ...s, sold, recaps: r.sent, outside: start - d.budget.left };
+    return { found, listed, dropped, ...s, sold, recaps: r.sent, trades, outside: start - d.budget.left };
 }
 
 /** Daily: forget listings after a week (alerts only ever look at the last day). */

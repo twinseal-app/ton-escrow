@@ -10,7 +10,7 @@ const alerts = src('ui/ListingAlerts.tsx');
 describe('part 19: Terms say everything the server and the device keep', () => {
     it('the short version names alerts and the recap, not only the chat', () => {
         expect(terms).not.toMatch(/The only thing we store is the optional deal chat/);
-        expect(terms).toMatch(/new-listing alerts and the daily sales recap \(your Telegram ID and your choices\)/);
+        expect(terms).toMatch(/new-listing alerts, trade alerts and the daily sales recap \(your Telegram ID, your choices and which trade alerts you got\)/);
         expect(terms).toMatch(/Apart from the deal chat and the alerts below/);
         expect(terms).toMatch(/Apart from the deal chat and the alerts \(see above\), the app does not send your Telegram name or ID/);
     });
@@ -25,10 +25,10 @@ describe('part 19: Terms say everything the server and the device keep', () => {
     });
     it('device storage lists the market copy, and the date moved', () => {
         expect(terms).toMatch(/a copy of the public market list so it opens faster/);
-        expect(terms).toMatch(/'17 December 2026'/);   // last change to the Terms text (8-AI review, 21 Dec 2026)
+        expect(terms).toMatch(/'22 December 2026'/);   // last change to the Terms text
     });
     it('the alerts sheet says the recap is deleted too', () => {
-        expect(alerts).toMatch(/delete them when you turn alerts or the recap off/);
+        expect(alerts).toMatch(/delete them when you turn each one off/);
     });
 });
 
@@ -54,7 +54,7 @@ describe('part 19 debate: deletion wording, retries and re-checks', () => {
         expect(terms).not.toMatch(/at most a day later/);
         expect(terms).toMatch(/it is deleted the next time the bot tries to send you a list/);
         expect(terms).toMatch(/they are deleted the next time it tries to send you a recap/);
-        expect(terms).toMatch(/const UPDATED = '17 December 2026';/);
+        expect(terms).toMatch(/const UPDATED = '22 December 2026';/);
     });
     it('a failed gift line lookup in chat is retried', () => {
         expect(privacy).toMatch(/export const GIFT_RETRY_MS = 20_000;/);

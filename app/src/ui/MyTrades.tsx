@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Address, fromNano, toNano } from '@ton/core';
 import { BOT_USERNAME, EXPLORER, GAS, knownCollectionName, registryVersion } from '../config';
 import { dealShare, listingShare } from '../share';
@@ -263,8 +263,12 @@ function DealActions({ addr, s, me, name, send }: { addr: Address; s: any; me: A
 }
 
 type Seg = 'action' | 'listings' | 'offers' | 'deals' | 'history';
-export function MyTrades({ me, rows, names, onNewOffer }: { me: string; rows: Row[]; names: Map<string, string>; onNewOffer: () => void }) {
+export function MyTrades({ me, rows, names, onNewOffer, fromAlert = false }: { fromAlert?: boolean; me: string; rows: Row[]; names: Map<string, string>; onNewOffer: () => void }) {
     const [seg, setSeg] = useState<Seg>(() => (rows.some((r) => r.action) ? 'action' : 'listings'));
+    // Opened from a trade alert: what needs doing can take a moment to load (offers are looked up first), so jump there when it does, once.
+    const jump = useRef(fromAlert);
+    const needy = rows.some((r) => r.action);
+    useEffect(() => { if (jump.current && needy) { jump.current = false; setSeg('action'); } }, [needy]);
     const [open, setOpen] = useState('');
     if (!me) return <p className="muted">Connect your wallet to see your trades.</p>;
     const shown = seg === 'action' ? rows.filter((r) => r.action) : rows.filter((r) => r.seg === seg);
@@ -299,7 +303,7 @@ export function MyTrades({ me, rows, names, onNewOffer }: { me: string; rows: Ro
             <h1 className="h1">My trades</h1>
             <div className="chips">
                 {(['action', 'listings', 'offers', 'deals', 'history'] as Seg[]).map((s) => (
-                    <button key={s} className={'chip' + (seg === s ? ' on' : '')} onClick={() => setSeg(s)}>{{ action: 'Needs action', listings: 'Listings', offers: 'Offers', deals: 'Deals', history: 'History' }[s]} {count(s)}</button>
+                    <button key={s} className={'chip' + (seg === s ? ' on' : '')} onClick={() => { jump.current = false; setSeg(s); }}>{{ action: 'Needs action', listings: 'Listings', offers: 'Offers', deals: 'Deals', history: 'History' }[s]} {count(s)}</button>
                 ))}
             </div>
             {seg === 'history' ? (<>

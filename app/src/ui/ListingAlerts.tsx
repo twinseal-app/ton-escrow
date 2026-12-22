@@ -1,10 +1,10 @@
-// New-listing alerts (item 40): a button on the Market and a small sheet to turn alerts on, choose
+// Alerts (items 40, 42, 84): a button on the Market and in My trades, and a sheet to turn alerts on, choose
 // how often, which kinds and an optional max price. Off by default. The messages come from the bot in
 // the person's own chat with it; the chat server does the checks (chat-server/src/listings.ts).
 import { useEffect, useState } from 'react';
 import { BOT_USERNAME, HAS_DOMAINS, HAS_GIFTS } from '../config';
-import { ALERT_EVERY, AlertKind, ChatError, ListingAlerts, chatErrorText, cleanMaxPrice, everyText } from '../chatCore';
-import { chatApi, chatConfigured } from './Chat';
+import { ALERT_EVERY, AlertKind, ChatError, ListingAlerts, chatErrorText, cleanMaxPrice, everyText, shortAddr } from '../chatCore';
+import { chatApi, chatConfigured, useChatAuth } from './Chat';
 import { haptic, inTelegram, openTelegram } from '../tg';
 
 const KIND_TEXT: Record<AlertKind, string> = { username: 'Usernames', number: 'Numbers', gift: 'Gifts', domain: '.ton domains' };
@@ -37,10 +37,10 @@ function openBot(bot: string) {
 const SEEN_KEY = 'twinseal_listing_alerts';
 const remembered = (): string => { try { return localStorage.getItem(SEEN_KEY) || ''; } catch { return ''; } };
 // Recap only says "Recap", not "On": the alerts themselves are off then (8-AI review, part 18).
-const remember = (s: ListingAlerts) => { try { if (s.on || s.recap) localStorage.setItem(SEEN_KEY, s.on ? (s.every === 24 ? 'Daily' : `${s.every}h`) : 'Recap'); else localStorage.removeItem(SEEN_KEY); } catch { /* storage unavailable */ } };
+const remember = (s: ListingAlerts) => { try { if (s.on || s.recap || s.trades) localStorage.setItem(SEEN_KEY, s.on ? (s.every === 24 ? 'Daily' : `${s.every}h`) : s.trades ? 'On' : 'Recap'); else localStorage.removeItem(SEEN_KEY); } catch { /* storage unavailable */ } };
 
-/** The Market's "Alerts" button. Hidden when chat isn't set up for this build or outside Telegram. */
-export function AlertsButton() {
+/** The "Alerts" button (Market, and My trades with a `hint` line beside it). Hidden when chat isn't set up for this build or outside Telegram. */
+export function AlertsButton({ me, hint }: { me: string; hint?: string }) {
     const [label, setLabel] = useState(remembered);
     const [open, setOpen] = useState(false);
     const [st, setSt] = useState<ListingAlerts | null>(null);
@@ -58,18 +58,21 @@ export function AlertsButton() {
     // Each opening starts from the server's current answer, never from what an earlier opening saw
     // (alerts may have been stopped in the bot meanwhile) (8-AI review, part 18).
     const close = () => { setOpen(false); setSt(null); };
+    const button = (
+            <button className={'chip bell' + (label ? ' on' : '')} onClick={() => setOpen(true)} aria-label="Alerts">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8" /><path d="M10 20a2 2 0 0 0 4 0" /></svg>
+                {hint && label ? 'Alerts' : label || 'Alerts'}
+            </button>
+    );
     return (
         <>
-            <button className={'chip bell' + (label ? ' on' : '')} onClick={() => setOpen(true)} aria-label="New-listing alerts">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8" /><path d="M10 20a2 2 0 0 0 4 0" /></svg>
-                {label || 'Alerts'}
-            </button>
+            {hint ? <div className="row"><span className="small muted2 grow">{hint}</span>{button}</div> : button}
             {open && (st
-                ? <AlertsSheet initial={st} onClose={close} onSaved={saved} />
-                : <div className="modal" role="dialog" aria-modal="true" aria-label="New-listing alerts" onClick={close}>
+                ? <AlertsSheet me={me} initial={st} onClose={close} onSaved={saved} />
+                : <div className="modal" role="dialog" aria-modal="true" aria-label="Alerts" onClick={close}>
                     <div className="sheet" onClick={(e) => e.stopPropagation()}>
                         <div className="grab" />
-                        <h2 className="h2">New-listing alerts</h2>
+                        <h2 className="h2">Alerts</h2>
                         {loadErr ? <div className="warnc small">{loadErr}</div> : <p className="muted">Loading…</p>}
                         <button className="ghost" onClick={close}>Close</button>
                     </div>
@@ -78,7 +81,7 @@ export function AlertsButton() {
     );
 }
 
-function AlertsSheet({ initial, onClose, onSaved }: { initial: ListingAlerts; onClose: () => void; onSaved: (s: ListingAlerts) => void }) {
+function AlertsSheet({ me, initial, onClose, onSaved }: { me: string; initial: ListingAlerts; onClose: () => void; onSaved: (s: ListingAlerts) => void }) {
     const kindsOffered: AlertKind[] = [...(['username', 'number'] as AlertKind[]), ...(HAS_GIFTS ? ['gift' as AlertKind] : []), ...(HAS_DOMAINS ? ['domain' as AlertKind] : [])];
     const [on, setOn] = useState(initial.on ?? false);
     const [every, setEvery] = useState<number>(initial.on ? initial.every : 24);
@@ -105,6 +108,30 @@ function AlertsSheet({ initial, onClose, onSaved }: { initial: ListingAlerts; on
             setRecap(!!r.recap);
             haptic('success');
             setDone(r.recap ? `Daily sales recap is on. @${bot} just sent you a confirmation.` : 'Daily sales recap is off.');
+        } catch (e) {
+            haptic('error');
+            if (e instanceof ChatError && e.code === 'bot-cant-message') setNeedStart(true);
+            setErr(chatErrorText(e));
+        } finally { setBusy(false); }
+    };
+
+    // Trade alerts (item 84): need the wallet you confirmed for chat, so the server knows which trades are yours.
+    const [trades, setTrades] = useState(!!initial.trades);
+    const { auth, sameWallet, signIn } = useChatAuth(me);
+    const wallet = auth.wallet ?? initial.wallet ?? null;
+    const saveTrades = async (want: boolean) => {
+        setErr(''); setDone(''); setNeedStart(false); setBusy(true);
+        try {
+            if (want && !(await askWriteAccess())) {
+                setNeedStart(true);
+                setErr(`Trade alerts need your OK for @${bot} to message you. Nothing was turned on.`);
+                return;
+            }
+            const r = await chatApi().setTradeAlerts(want);
+            onSaved(r);
+            setTrades(!!r.trades);
+            haptic('success');
+            setDone(r.trades ? `Trade alerts are on. @${bot} just sent you a confirmation.` : 'Trade alerts are off. Nothing about them is kept.');
         } catch (e) {
             haptic('error');
             if (e instanceof ChatError && e.code === 'bot-cant-message') setNeedStart(true);
@@ -146,14 +173,29 @@ function AlertsSheet({ initial, onClose, onSaved }: { initial: ListingAlerts; on
     };
 
     return (
-        <div className="modal" role="dialog" aria-modal="true" aria-label="New-listing alerts" onClick={onClose}>
+        <div className="modal" role="dialog" aria-modal="true" aria-label="Alerts" onClick={onClose}>
             <div className="sheet" onClick={(e) => e.stopPropagation()}>
                 <div className="grab" />
-                <h2 className="h2">New-listing alerts</h2>
-                <div className="small muted2">@{bot} sends you a short list of new Twinseal listings in your chat with the bot. If nothing new is listed, you get no message. Turn them off here, with Stop alerts in any alert, or by sending /stop.</div>
+                <h2 className="h2">Alerts</h2>
+                <div className="small muted2">Messages from @{bot} in your chat with the bot. Choose what you want. Turn any of them off here, with the Stop button in a message, or by sending /stop.</div>
                 {unavailable && <div className="warnc small">Alerts are paused right now. Try again later.</div>}
+                <div className="card stack tight">
+                    <label className="row left alertrow">
+                        <span className="grow"><b>Your trades</b><span className="small muted2 block">Your item sold, someone made or accepted an offer, your turn in a private deal, or a refund is ready.</span></span>
+                        <input type="checkbox" role="switch" className="switch" checked={trades} disabled={busy || !wallet || (unavailable && !trades)}
+                            onChange={() => saveTrades(!trades)} aria-label="Alerts about your trades" />
+                    </label>
+                    {wallet
+                        ? <div className="small muted">{`Watches the wallet you confirmed: ${shortAddr(wallet)}.`}{me && auth.state === 'in' && !sameWallet ? ' You are connected with a different wallet now; to watch that one, confirm it under Chats.' : ''}</div>
+                        : auth.state === 'checking' ? <div className="small muted">Checking your wallet…</div>
+                        : <>
+                            <div className="small muted">First confirm your wallet, so the bot knows which trades are yours. Your wallet signs a one-time code: nothing is sent, no cost. It reconnects once to do this. The same confirmation is used for Chats.</div>
+                            {auth.error && <div className="warnc small" role="alert">{auth.error}</div>}
+                            <button className="ghost sm" disabled={auth.state === 'signing'} onClick={signIn}>{auth.state === 'signing' ? 'Waiting for your wallet…' : 'Confirm wallet'}</button>
+                        </>}
+                </div>
                 <label className="row left alertrow card">
-                    <span className="grow"><b>Alerts</b><span className="small muted2 block">{on ? 'On' : 'Off'}</span></span>
+                    <span className="grow"><b>New listings</b><span className="small muted2 block">A short list of what is new on Twinseal. No message when nothing is new.</span></span>
                     <input type="checkbox" role="switch" className="switch" checked={on} disabled={busy || unavailable}
                         onChange={() => { if (initial.on) save(!on); else setOn(!on); }} aria-label="New-listing alerts" />
                 </label>
@@ -184,8 +226,8 @@ function AlertsSheet({ initial, onClose, onSaved }: { initial: ListingAlerts; on
                 </label>
                 {err && <div className="warnc small">{err}</div>}
                 {needStart && <button className="ghost" onClick={() => openBot(bot)}>Open @{bot} and press Start</button>}
-                {done && <div className="small">{done}</div>}
-                <div className="small muted">Alerts are not advice to buy. Always check the item in the app before you pay. We keep only your Telegram ID, these choices and when we last sent you a list, and delete them when you turn alerts or the recap off.</div>
+                {done && <div className="small" role="status">{done}</div>}
+                <div className="small muted">Alerts are not advice to buy. Always check the item in the app before you pay. Alerts can arrive late: for a deadline, also check My trades yourself. We keep only your Telegram ID, these choices, when we last sent you a list and which trade alerts you got, and delete them when you turn each one off.</div>
                 <button className="ghost" onClick={onClose}>Close</button>
             </div>
         </div>

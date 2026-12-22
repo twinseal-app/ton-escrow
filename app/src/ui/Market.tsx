@@ -45,7 +45,7 @@ export function useChecks(sales: Item[], round = 0) {
     return checks;
 }
 
-export function Market({ sales, names, checks, onOpen, updated, refreshing, onRefresh, rec, onRecord, onOfferFor, stale = false }: { stale?: boolean; rec: TradeRecord; onRecord: () => void; onOfferFor: (q: string) => void; sales: Item[]; names: Map<string, string>; checks: Record<string, Verification>; onOpen: (i: Item) => void; updated: number; refreshing: boolean; onRefresh: () => void }) {
+export function Market({ me, sales, names, checks, onOpen, updated, refreshing, onRefresh, rec, onRecord, onOfferFor, stale = false }: { me: string; stale?: boolean; rec: TradeRecord; onRecord: () => void; onOfferFor: (q: string) => void; sales: Item[]; names: Map<string, string>; checks: Record<string, Verification>; onOpen: (i: Item) => void; updated: number; refreshing: boolean; onRefresh: () => void }) {
     const [, tick] = useState(0);
     useEffect(() => { const t = setInterval(() => tick((x) => x + 1), 15000); return () => clearInterval(t); }, []);
     const [cat, setCat] = useState<Cat>('all');
@@ -94,7 +94,7 @@ export function Market({ sales, names, checks, onOpen, updated, refreshing, onRe
             {cat === 'dom' && <div className="small muted2">.ton domains: buying is turned off when a domain's yearly renewal is less than {DOMAIN_MIN_DAYS} days away. Every sale renews it for a year.</div>}
             <div className="row small muted refreshrow">
                 <span className="grow">{stale ? `From your last visit${updated ? ` (${ago(Math.floor(updated / 1000))})` : ''}${refreshing ? ' · checking for changes…' : ''}` : refreshing ? 'Updating…' : updated ? `Updated ${ago(Math.floor(updated / 1000))}` : ''}</span>
-                <AlertsButton />
+                <AlertsButton me={me} />
                 <button className="link" disabled={refreshing} onClick={onRefresh}>Refresh</button>
             </div>
             {!shown.length && !q.trim() && !stale && <p className="muted">No listings yet. Be the first: tap Sell below.</p>}

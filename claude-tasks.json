@@ -555,7 +555,8 @@
       "id": 84,
       "task": "Improvement scan 22 Dec 2026, update 2: opt-in trade alerts from @TwinsealBot (your item sold, a new offer on your item, your turn in a private deal, a refund is ready), each with a button that opens the trade. Privacy text updated in the same PR.",
       "test": "new tests in tests/TradeAlerts.spec.ts and npm test pass",
-      "done": false
+      "done": true,
+      "note": "22 Dec 2026: done with tests/TradeAlerts.spec.ts (16 tests). Also tells the buyer when their offer is accepted. Real-phone check after the merge."
     },
     {
       "id": 85,
