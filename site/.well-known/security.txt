@@ -1,0 +1,6 @@
+# Found a security problem in Twinseal? Please report it privately. We never message you first.
+Contact: https://github.com/twinseal-app/ton-escrow/security/advisories/new
+Expires: 2027-12-01T00:00:00.000Z
+Policy: https://github.com/twinseal-app/ton-escrow/blob/main/docs/BUG_BOUNTY.md
+Preferred-Languages: en
+Canonical: https://twinseal.app/.well-known/security.txt

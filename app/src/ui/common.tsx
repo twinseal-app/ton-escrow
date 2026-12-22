@@ -4,7 +4,8 @@ import { useTonConnectUI } from '@tonconnect/ui-react';
 import { CHAIN_ID, TEST_COPY, TEST_COPY_TEXT } from '../config';
 import { AnyState, Child, TxMessage, Verification, checkDelivery, nftImage, nftNames, ton, unprovenCount } from '../chain';
 import { classifySendError } from '../errors';
-import { haptic } from '../tg';
+import { haptic, openTelegram } from '../tg';
+import { Share, telegramShareUrl } from '../share';
 
 export type Item = { c: Child; st: AnyState };
 export type Send = (m: TxMessage) => void;
@@ -77,6 +78,16 @@ export function ago(sec?: number): string {
     return days === 1 ? '1 day ago' : `${days} days ago`;
 }
 
+/** Opens Telegram's "send to a chat" screen with the link and text filled in. The person picks the chat. */
+export function ShareButton({ share, label = 'Share', className = 'ghost sm' }: { share: Share; label?: string; className?: string }) {
+    return (
+        <button className={className + ' sharebtn'} onClick={() => { haptic('light'); openTelegram(telegramShareUrl(share)); }}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" /></svg>
+            {label}
+        </button>
+    );
+}
+
 // ---------- the pre-sign sheet ----------
 function AddrBlock({ title, explain, tag, addr }: { title: string; explain: string; tag: string; addr: string }) {
     return (
@@ -143,7 +154,7 @@ export function ConfirmSheet({ m, onBack, onGo }: { m: TxMessage; onBack: () => 
 
 // ---------- sending, with honest status ----------
 export type Status =
-    | { state: 'sent' | 'confirmed' | 'failed' | 'slow' | 'not_sent' | 'unknown'; title: string; text: string }
+    | { state: 'sent' | 'confirmed' | 'failed' | 'slow' | 'not_sent' | 'unknown'; title: string; text: string; share?: Share }
     | null;
 
 /** request(m) opens the pre-sign sheet; after the wallet answers, the status card says
@@ -190,7 +201,7 @@ export function useSend(me: string, onSettled: () => void) {
             const r = await checkDelivery(dest, from, sentAt, m.payload).catch(() => null);
             if (id !== poll.current) break;
             if (r === 'ok') {
-                setStatus({ state: 'confirmed', title: m.done ?? 'Done', text: 'Confirmed on the network.' });
+                setStatus({ state: 'confirmed', title: m.done ?? 'Done', text: 'Confirmed on the network.', share: m.share });
                 haptic('success'); onSettled(); return;
             }
             if (r === 'failed') {
@@ -214,6 +225,7 @@ export function StatusCard({ status, onClose, onMyTrades }: { status: Status; on
         <div className={'status ' + cls} role="status" aria-live="polite">
             <div className="row"><b>{status.title}</b><button className="x" aria-label="Close" onClick={onClose}>×</button></div>
             <div className="small">{status.text}</div>
+            {status.share && <ShareButton share={status.share} label="Share it" />}
             {(status.state === 'unknown' || status.state === 'slow') && <button className="ghost sm" onClick={onMyTrades}>Check My trades</button>}
         </div>
     );

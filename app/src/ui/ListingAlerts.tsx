@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { BOT_USERNAME, HAS_DOMAINS, HAS_GIFTS } from '../config';
 import { ALERT_EVERY, AlertKind, ChatError, ListingAlerts, chatErrorText, cleanMaxPrice, everyText } from '../chatCore';
 import { chatApi, chatConfigured } from './Chat';
-import { haptic, inTelegram } from '../tg';
+import { haptic, inTelegram, openTelegram } from '../tg';
 
 const KIND_TEXT: Record<AlertKind, string> = { username: 'Usernames', number: 'Numbers', gift: 'Gifts', domain: '.ton domains' };
 const tgApp = () => (window as any).Telegram?.WebApp;
@@ -29,9 +29,7 @@ function askWriteAccess(): Promise<boolean> {
 }
 
 function openBot(bot: string) {
-    const url = `https://t.me/${bot}?start=alerts`;
-    try { const w = tgApp(); if (w?.openTelegramLink) { w.openTelegramLink(url); return; } } catch { /* not in Telegram */ }
-    window.open(url, '_blank', 'noopener');
+    openTelegram(`https://t.me/${bot}?start=alerts`);
 }
 
 /** Remembered on this device only, so the button can show "On" without asking the server: the app

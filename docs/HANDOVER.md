@@ -97,6 +97,7 @@ which must return nothing.
    20 Jan 2027: remove `https://twinseal.pages.dev` from `FRONTEND_ORIGINS` in `chat-server/wrangler.toml` (keep the
    twinseal.pages.dev Pages project itself: wallets read the TON Connect manifest there). Optional: delete old
    Cloudflare deployments of twinseal and twinseal-home (each keeps the code it was built with).
+   Before 1 Dec 2027: move the `Expires` date in `site/.well-known/security.txt` forward by a year.
 3. **X account (item 9, done 9 Dec 2026):** https://x.com/TwinsealApp, made by the owner with Google sign-in.
    It has the logo, a header (files in `app/public/brand/`), the bio with @TwinsealBot and the link
    twinseal.pages.dev. No posts yet. Passkey setup was skipped; the owner can add one under X security settings.

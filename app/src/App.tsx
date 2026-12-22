@@ -289,17 +289,21 @@ function TrustSheet({ onClose, onTerms }: { onClose: () => void; onTerms: () => 
                     <div className="trow"><span>Twinseal fee</span><b>0%</b></div>
                     <div className="trow stackrow"><span>Who holds your item</span><span>Its own escrow contract, never Twinseal</span></div>
                 </div>
-                <b>What we have done</b>
-                <div className="small muted2">Escrow contracts: automated security scanners; hundreds of random test trades, including mistakes and attacks, checked by computer (fuzz testing); and AI-assisted code reviews.</div>
-                <div className="small muted2">Whole app (Dec 2026): eight AIs (Claude, ChatGPT, Gemini, Grok, DeepSeek, Perplexity, Mistral, Meta AI) read every line of the contracts, this app, the chat server, the website, the helper bot and the GitHub jobs, then checked how the parts work together, and argued until all eight agreed. Fixes come with tests.</div>
-                {CHAT_API && <div className="small muted2">Deal chat: a line-by-line review of the chat server, argued over by five AIs until all of them agreed (30 problems found and fixed, each with a test), later read line by line again by eight AIs, then nine free security scanners, which found no new problems in the chat code. Chat can never move GRAM or items.</div>}
-                {CHAT_API && E2EE_ON && <div className="small muted2">Locked chat (end-to-end encrypted): tested on Android phones, an iPhone, Telegram Web and Telegram Desktop with two wallet apps, then read line by line by eight AIs until all agreed. Not independently audited yet. Your devices keep the keys to your whole chat history on purpose, so a chat can serve as evidence in a dispute: anyone who gets into one of your devices can read past locked messages too.</div>}
-                <div className="small muted2">These reduce risk, but they are not a professional audit. A professional audit is planned before the beta limits go up.</div>
-                <a href="https://github.com/twinseal-app/ton-escrow/blob/main/docs/SECURITY_REVIEW.md" target="_blank" rel="noreferrer">Read the security summary</a>
-                <a href="https://github.com/twinseal-app/ton-escrow/blob/main/docs/SECURITY_REVIEW.md#security-updates" target="_blank" rel="noreferrer">See what we improved, day by day</a>
                 <b>Twinseal-verified means</b>
-                <div className="small muted2">The item cannot be changed by its creator and comes from a known issuer (Telegram). We checked the collection. Others show as unverified.</div>
+                <div className="small muted2">We checked the item's collection on the blockchain: its creator can't change the item, and it comes from a known source (Telegram for usernames, numbers and gifts, TON DNS for .ton domains). Others show as unverified.</div>
                 <div className="small muted2">Only use @{BOT_USERNAME || 'TwinsealBot'}. We never DM you first and never ask for your recovery words.</div>
+                <details className="checked">
+                    <summary className="link">What we have checked so far <span aria-hidden="true">&nbsp;▾</span></summary>
+                    <div className="stack">
+                        <div className="small muted2">Escrow contracts: automated security scanners; hundreds of random test trades, including mistakes and attacks, checked by computer (fuzz testing); and AI-assisted code reviews.</div>
+                        <div className="small muted2">Whole app (Dec 2026): eight AIs (Claude, ChatGPT, Gemini, Grok, DeepSeek, Perplexity, Mistral, Meta AI) read every line of the contracts, this app, the chat server, the website, the helper bot and the GitHub jobs, then checked how the parts work together, and argued until all eight agreed. Fixes come with tests.</div>
+                        {CHAT_API && <div className="small muted2">Deal chat: a line-by-line review of the chat server, argued over by five AIs until all of them agreed (30 problems found and fixed, each with a test), later read line by line again by eight AIs, then nine free security scanners, which found no new problems in the chat code. Chat can never move GRAM or items.</div>}
+                        {CHAT_API && E2EE_ON && <div className="small muted2">Locked chat (end-to-end encrypted): tested on Android phones, an iPhone, Telegram Web and Telegram Desktop with two wallet apps, then read line by line by eight AIs until all agreed. Not independently audited yet. Your devices keep the keys to your whole chat history on purpose, so a chat can serve as evidence in a dispute: anyone who gets into one of your devices can read past locked messages too.</div>}
+                        <div className="small muted2">These reduce risk, but they are not a professional audit. A professional audit is planned before the beta limits go up.</div>
+                        <a href="https://github.com/twinseal-app/ton-escrow/blob/main/docs/SECURITY_REVIEW.md" target="_blank" rel="noreferrer">Read the security summary</a>
+                        <a href="https://github.com/twinseal-app/ton-escrow/blob/main/docs/SECURITY_REVIEW.md#security-updates" target="_blank" rel="noreferrer">See what we improved, day by day</a>
+                    </div>
+                </details>
                 <button className="link left" onClick={onTerms}>Read the Terms &amp; Privacy</button>
                 <button className="btn" onClick={onClose}>Got it</button>
             </div>

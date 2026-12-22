@@ -731,7 +731,7 @@ export function createServer(makeReads: (env: Env, hooks?: ReadHooks) => ChainRe
         } else {
             await tgCall(env, 'sendMessage', {
                 chat_id: msg.from.id, disable_web_page_preview: true,
-                text: 'Welcome to Twinseal: buy and sell Telegram usernames, numbers and gifts with on-chain escrow.\n\n'
+                text: 'Welcome to Twinseal: buy and sell Telegram usernames, numbers, gifts and .ton domains with on-chain escrow.\n\n'
                     + 'Tap Open Twinseal to start. Want to hear about new listings? Turn on alerts in the app: Market → Alerts.\n\n'
                     + 'Twinseal never asks you to send GRAM or sign anything outside the app.',
                 reply_markup: { inline_keyboard: [[{ text: 'Open Twinseal', url: `https://t.me/${bot}?startapp=market` }]] },

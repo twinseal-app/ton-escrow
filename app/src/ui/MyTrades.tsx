@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Address, fromNano, toNano } from '@ton/core';
-import { BOT_USERNAME, EXPLORER, GAS, registryVersion } from '../config';
+import { BOT_USERNAME, EXPLORER, GAS, knownCollectionName, registryVersion } from '../config';
+import { dealShare, listingShare } from '../share';
 import { Verification, checkDomainNow, isOlderVersion, nftData, nftSentTo, readPullableBy, readState, ton, short, txCloseOffer, txDealClose, txDealCommit, txDealPay, txNftToChecked, txRetryDelivery, verifyItem } from '../chain';
-import { Item, Monogram, Send, ago, nameOf } from './common';
+import { Item, Monogram, Send, ShareButton, ago, nameOf } from './common';
 import { DomainCheck, isTonDnsCollection, sellerRenewalNote } from '../tonDomains';
 import { cancelListingMsg, lockMsg } from './Sell';
 
@@ -110,9 +111,11 @@ export function useMyTrades(me: string, items: Item[], linked: Item | null, name
                     <button key="c" className="ghost sm" onClick={() => send(cancelListingMsg(i.c.address, n))}>Cancel</button>] });
             else if (!s.closed) {
                 const renew = sellerRenewalNote(domains[k], now);
+                // Not when it needs renewing first (buying may be off), nor for a collection buyers can't buy from.
+                const share = !renew && knownCollectionName(s.cfg.collection) ? listingShare(BOT_USERNAME, k, n, ton(s.price)) : null;
                 rows.push({ key: k, seg: 'listings', item: i, title: n, badge: renew ? renew.badge : 'Live', tone: renew ? 'amber' : 'green', action: !!renew,
                     text: `${ton(s.price)} GRAM${i.c.createdAt ? ` · listed ${ago(i.c.createdAt)}` : ''}${renew ? `. ${renew.text}` : ''}${older ? OLDER_LISTING : ''}`,
-                    actions: [<button key="c" className={renew ? 'btn sm' : 'ghost sm'} onClick={() => send(cancelListingMsg(i.c.address, n))}>Cancel listing</button>] });
+                    actions: [...(share ? [<ShareButton key="s" share={share} />] : []), <button key="c" className={renew ? 'btn sm' : 'ghost sm'} onClick={() => send(cancelListingMsg(i.c.address, n))}>Cancel listing</button>] });
             }
             else {
                 const sold = !!s.nftTo && !s.nftTo.equals(meA);
@@ -251,7 +254,10 @@ function DealActions({ addr, s, me, name, send }: { addr: Address; s: any; me: A
                 {expired && <button className="btn sm" onClick={() => send({ ...txDealClose(addr, true), plain: true, action: 'Yes, return all deposits', done: 'Deposits are on their way back.' })}>{isSeller || isBuyer ? 'Get deposits back' : 'Close it: deposits go back to both sides'}</button>}
             </div>
             {payErr && <div className="small warnc">{payErr}</div>}
-            {isSeller && <div className="small">Send this link to your buyer: <code className="addr">{link}</code> <button className="link" onClick={() => navigator.clipboard?.writeText(link)}>Copy</button></div>}
+            {isSeller && !expired && <div className="stack tight">
+                <div className="small">Send this link to your buyer: <code className="addr">{link}</code></div>
+                <div className="row wrap"><ShareButton share={dealShare(link, name, ton(s.cfg.price))} label="Share with your buyer" /><button className="ghost sm" onClick={() => navigator.clipboard?.writeText(link)}>Copy link</button></div>
+            </div>}
         </div>
     );
 }

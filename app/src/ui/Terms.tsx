@@ -51,12 +51,12 @@ export function TermsPage({ onBack }: { onBack: () => void }) {
                 <ul className="tlist">
                     <li>pause new trades (open trades stay safe and can still be cancelled);</li>
                     <li>set the most a single trade may be worth;</li>
-                    <li>change the fee for <b>new</b> trades, never above 3% (a trade keeps the fee it started with);</li>
+                    <li>change the fee for <b>new</b> trades, never above 3% of the price, or for private deals a minimum fee of at most 1 GRAM (a trade keeps the fee it started with);</li>
                     <li>set the fee and creator royalty for each collection, for new trades (royalty never above 10%);</li>
                     <li>return an item someone sent by mistake that no trade owes anyone.</li>
                 </ul>
                 <p>It cannot take, move or freeze an item or GRAM that a trade holds. Nobody, including us, can undo a transaction once it is on the blockchain.</p>
-                <p>When an offer or deal passes its deadline, either side can get their part back from <b>My trades</b>. You may need to tap the button yourself, or our helper bot does it for you, which can take a few hours.</p>
+                <p>When an offer or deal passes its deadline, either side can get their part back from <b>My trades</b>. You may need to tap the button yourself, or our helper bot does it for you, which can take up to a day.</p>
             </Section>
 
             <Section id="t-beta" title="2. Beta limits">
@@ -66,7 +66,7 @@ export function TermsPage({ onBack }: { onBack: () => void }) {
                     <div className="trow"><span>{APP_NAME} fee</span><b>0% during the beta</b></div>
                     <div className="trow"><span>Network gas</span><b>Paid by you, unused part refunded</b></div>
                 </div>
-                <p className="small muted2">Fees after the beta are not decided yet. Any new fee applies only to trades started after the change, and is shown before you sign.</p>
+                <p className="small muted2">After the beta, a {APP_NAME} fee can only start once a professional audit is done, and it is announced first. It applies only to trades started after the change, and is shown before you sign.</p>
             </Section>
 
             <Section id="t-risk" title="3. Risks you should know">
@@ -113,7 +113,7 @@ export function TermsPage({ onBack }: { onBack: () => void }) {
                     <p className="small muted2">Chat can never move GRAM or items, and nothing said in chat changes a trade. Prices and trades only count once they are on the blockchain and you sign in your wallet.</p>
                 </>}
                 <p><b>On your own device</b>, the app keeps {CHAT ? 'a few' : 'two'} small settings in your browser storage: that you have seen the beta notice, and how you like the item list shown{CHAT ? ', and, if you use chat, that you have seen the chat notice and confirmed a wallet for chat on this device, whether you closed the wallet privacy note, and whether you turned on new-listing alerts' : ''}, plus a copy of the public market list so it opens faster. Clearing the app's data removes them.</p>
-                <p id="t-website"><b>Our website</b> (twinseal.app) has no scripts, no cookies and no trackers. To know roughly how many people visit, our server at Cloudflare adds each visit to the home page to a daily total. To count different visitors, it makes a one-day code from your IP address and browser name mixed with a random value that changes every day. Your IP address and browser name are not stored, and the codes are deleted the next day. We keep only the daily totals, and only we see them. The website's free .ton check (twinseal.app/check) sends the name or address you type from our server to toncenter.com to read the blockchain, not from your device. We don't log what anyone checks, only how many checks are run each day; Cloudflare keeps each answer page for 5 minutes so a repeat check is fast.</p>
+                <p id="t-website"><b>Our website</b> (twinseal.app) has no scripts, cookies or trackers of ours. Cloudflare, which hosts it, adds small scripts of its own, such as a bot check, and the page's safety rules stop them from running. To know roughly how many people visit, our server at Cloudflare adds each visit to the home page to a daily total. To count different visitors, it makes a one-day code from your IP address and browser name mixed with a random value that changes every day. Your IP address and browser name are not stored, and the codes are deleted the next day. We keep only the daily totals, and only we see them. The website's free .ton check (twinseal.app/check) sends the name or address you type from our server to toncenter.com to read the blockchain, not from your device. We don't log what anyone checks, only how many checks are run each day; Cloudflare keeps each answer page for 5 minutes so a repeat check is fast.</p>
                 <p><b>On the blockchain</b>, which is public and permanent: your wallet address, the items you trade, the prices and the times. Anyone can see these, and nobody can delete them. {CHAT ? 'Apart from the deal chat (only if you use it, see above), we do not link wallet addresses to Telegram accounts.' : 'We do not link wallet addresses to Telegram accounts.'}</p>
                 <p><b>Services the app talks to</b>, each with its own privacy policy:</p>
                 <ul className="tlist">

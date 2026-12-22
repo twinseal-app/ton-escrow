@@ -6,6 +6,7 @@ import { notTelegramStyle, plainLabel, stripHidden, withUnverified } from './lab
 import { DomainCheck, DomainStatus, domainLabel, domainTradeCheck, isTonDnsCollection } from './tonDomains';
 import { TELEMINT_MIN_BALANCE, TG_NUMBERS, TG_USERNAMES, giftImageFromUri, isUsernameOrNumberCollection, labelFromUri, telemintLabel, telemintTopUpFor } from './telegramItems';
 import { giftOriginText } from './privacy';
+import type { Share } from './share';
 import {
     Marketplace, storeCreateSale, storeCreateOffer, storeCreateDeal, CollectionCfg,
 } from './contracts/Marketplace_Marketplace';
@@ -655,6 +656,7 @@ export interface TxMessage {
     moveTo?: string;   // e.g. the other party in a private deal
     done?: string;                                           // success message once confirmed
     plain?: boolean;                                         // cancels/reclaims: simple confirm
+    share?: Share;                                           // offered on the success message (a listing that just went live)
 }
 const b64 = (c: Cell) => c.toBoc().toString('base64');
 const qid = () => BigInt(Date.now());

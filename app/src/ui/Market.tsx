@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { RecordStrip, SellerRecord, TradeRecord } from './Record';
 import { Address, toNano } from '@ton/core';
-import { EXPLORER, GAS, HAS_DOMAINS, HAS_GIFTS, knownCollectionKind, knownCollectionName } from '../config';
+import { BOT_USERNAME, EXPLORER, GAS, HAS_DOMAINS, HAS_GIFTS, knownCollectionKind, knownCollectionName } from '../config';
 import { Verification, checkDomainNow, confirmedCollection, isOlderVersion, parsePrice, short, telegramNameKind, ton, txBuy, txCancelSale, txChangePrice, txCreateOffer, verifyItem } from '../chain';
+import { listingShare } from '../share';
 import { DOMAIN_MIN_DAYS, dayText, isTonDnsCollection } from '../tonDomains';
 import { AlertsButton } from './ListingAlerts';
-import { GiftWalletNote, Item, Monogram, Send, TrustLabel, ago, nameOf } from './common';
+import { GiftWalletNote, Item, Monogram, Send, ShareButton, TrustLabel, ago, nameOf } from './common';
 
 
 type Cat = 'all' | 'user' | 'num' | 'gift' | 'dom';
@@ -147,6 +148,8 @@ export function ItemPage({ item, me, names, v, send, onBack, rec, onMessage, sta
             ? { t: boughtByMe ? 'Sold to you' : 'Sold', d: boughtByMe ? `${n} has been sent to your wallet.` : `This item was bought by ${short(s.nftTo)}.` }
             : { t: 'Listing cancelled', d: `The seller cancelled this listing and ${n} went back to them.` };
     const isDomain = isTonDnsCollection(s.cfg.collection);
+    // Only a listing that can be bought right now is offered for sharing.
+    const share = !ended && !stale && v?.ok ? listingShare(BOT_USERNAME, item.c.address.toString(), n, ton(s.price)) : null;
     const buy = async () => {
         setErr('');
         if (isDomain) {
@@ -175,7 +178,7 @@ export function ItemPage({ item, me, names, v, send, onBack, rec, onMessage, sta
     };
     return (
         <div className="stack">
-            <div className="bar"><button className="back" aria-label="Back" onClick={onBack}>‹</button>Item</div>
+            <div className="bar"><button className="back" aria-label="Back" onClick={onBack}>‹</button><span className="grow">Item</span>{share && <ShareButton share={share} />}</div>
             <div className="hero">
                 <Monogram name={n} size={88} picSize={240} nft={s.cfg.nft} />
                 <h1 className="h1">{n}</h1>

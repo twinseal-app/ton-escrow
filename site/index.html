@@ -6,12 +6,21 @@
 <title>Twinseal: trade Telegram usernames with nobody in the middle</title>
 <meta name="description" content="Swap Telegram usernames for GRAM with a stranger. One contract per trade moves both sides at once, or neither. 0% fee during the beta.">
 <meta name="theme-color" content="#000000">
-<!-- No scripts at all: this page cannot run code, even if someone tries to inject some. -->
+<!-- No scripts of ours, and the rule below stops any script from running, even if someone (or our host) adds one. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self' data:; media-src 'self'; base-uri 'none'; form-action 'self'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta property="og:title" content="Twinseal: nobody in the middle">
 <meta property="og:description" content="Swap Telegram usernames for GRAM with a stranger. One contract per trade moves both sides at once, or neither. 0% fee during the beta.">
 <meta property="og:type" content="website">
+<meta property="og:url" content="https://twinseal.app/">
+<meta property="og:site_name" content="Twinseal">
+<meta property="og:image" content="https://twinseal.app/img/share.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Twinseal: nobody in the middle. Trade Telegram usernames, numbers, gifts and .ton domains.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:site" content="@TwinsealApp">
+<link rel="canonical" href="https://twinseal.app/">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -109,7 +118,7 @@
   <div class="w">
     <span class="kick">Fees</span>
     <div class="big0" aria-label="0 percent">0%</div>
-    <p class="lede">During the beta you pay only network gas. After it, any fee is capped at 3% by the contracts themselves.</p>
+    <p class="lede">During the beta you pay only network gas. After it, any fee is capped by the contracts themselves: 3% of the price, or for private deals a minimum fee of at most 1 GRAM.</p>
     <div class="cmp"><span class="us">Twinseal<b>0%</b></span><span>Getgems<b>1%</b></span><span>Fragment<b>5%</b></span></div>
     <p class="src">Checked 9 Dec 2026: <a href="https://getgems.helpscoutdocs.com/article/28-what-are-getgems-fees">Getgems fees</a> · <a href="https://fragment.com/about">fragment.com/about</a></p>
   </div>
@@ -122,7 +131,7 @@
       <div class="col">
         <span class="kick">Protects you today</span>
         <div class="st"><b>We never hold your item or GRAM.</b><p>Each trade is its own contract.</p></div>
-        <div class="st"><b>Admins can't take a trade's GRAM or item.</b><p>2 of 3 signatures for any change; fee never above 3%. One exception: an item sent to a trade by mistake, with no sender on record, can be moved only by a 2-of-3 order logged on the blockchain. The contract doesn't check where it goes: before approving, the owner must check the sender's proof and that the destination matches it. <a href="https://github.com/twinseal-app/ton-escrow/blob/main/docs/SECURITY_REVIEW.md">How ↗</a></p></div>
+        <div class="st"><b>Admins can't take a trade's GRAM or item.</b><p>2 of 3 signatures for any change, and the contracts cap the fee. One exception: an item sent to a trade by mistake, with no sender on record, can be moved only by a 2-of-3 order logged on the blockchain. The contract doesn't check where it goes: before approving, the owner must check the sender's proof and that the destination matches it. <a href="https://github.com/twinseal-app/ton-escrow/blob/main/docs/SECURITY_REVIEW.md">How ↗</a></p></div>
         <div class="st"><b>Only checked items.</b><p>Usernames, +888 numbers, 95 Telegram gift collections and .ton domains. Each collection is checked on-chain, and items that can be edited after you buy them are never allowed.</p></div>
         <div class="st"><b>Chat can't move money.</b><p>Deal chat only carries words. You still check and sign every trade in your own wallet.</p></div>
         <div class="st"><b>Locked chat, end-to-end encrypted.</b><p>Once you and the other person turn it on with your wallets, only your devices can read new messages, not our server.</p></div>
@@ -133,7 +142,7 @@
         <span class="kick">Not done yet</span>
         <div class="st"><b>No professional audit yet.</b><p>Tests and AI reviews are not an audit. One comes before limits rise.</p></div>
         <!--track-record--><div class="st"><b>A short track record.</b><p>On mainnet so far: 5 completed sales, 2 cancelled listings and 1 refund, each ending as it should. All were our own test trades. A start, not proof.</p></div><!--/track-record-->
-        <div class="st"><b>Refunds after a deadline need a tap.</b><p>Tap the button in My trades, or our helper bot does it, which can take a few hours.</p></div>
+        <div class="st"><b>Refunds after a deadline need a tap.</b><p>Tap the button in My trades, or our helper bot does it, which can take up to a day.</p></div>
         <div class="st"><b>Bug bounty: rewards not set yet.</b><p>Report flaws privately; valid reports are credited. <a href="https://github.com/twinseal-app/ton-escrow/blob/main/docs/BUG_BOUNTY.md">Report ↗</a></p></div>
         <!--locked-chat--><div class="st"><b>Locked chat isn't independently audited.</b><p>Until both people turn it on, and for older messages until 4 Jan 2027, our server could technically read a chat. Quiet chats are archived after 30 days and deleted 1 year after the last message.</p></div><!--/locked-chat-->
       </div>
@@ -147,6 +156,7 @@
     <ol class="days" tabindex="0" aria-label="Security updates, newest first. Scroll for older days.">
       <li><time datetime="2026-12-22">22 Dec 2026</time><ul>
         <li><b>Every change since the whole-system review, read again.</b> Eight AIs read every line changed since 16 Dec (the new contract version, the app, the helper bot, the chat server, this website and the GitHub jobs) in 9 parts and argued until all agreed. They found no way to lose GRAM or items; the fixes they agreed on: the owner's rescue page now shows which wallet really sent a stuck item into the trade and asks for more of the destination address to be typed from the proof, an old copy address of this website can no longer be used to get around the per-person limit on the .ton check, the website's visit numbers can't be counted twice, a reported chat keeps its copy until the report is handled, and wording that was too strong or too weak is fixed. It is an AI review, not a professional audit.</li>
+        <li><b>This website, tightened.</b> Browsers are told to use only its encrypted address, unknown addresses get a clear "not found" page, and security researchers can find our private report form. The app also says exactly when a side loses its 0.1 GRAM commitment in a private deal.</li>
       </ul></li>
       <li><time datetime="2026-12-20">20 Dec 2026</time><ul>
         <li><b>New contract version: items sent the wrong way can come back.</b> If an item reached a trade contract without the usual notice (some wallets send it that way), or came back after its trade finished, it could stay stuck there. Now the contract remembers who sent it, so that wallet can pull it back from the app. For the rare case with nobody on record, the owner can return it only through a 2-of-3 multisig order, logged on the blockchain. Read line by line by eight AIs until all agreed, with new tests. New trades use the new registry; trades already open on the old one finish there as before.</li>
@@ -228,10 +238,10 @@
     <div class="shead"><span class="kick">FAQ</span><h2 class="mt22">Good questions.</h2></div>
     <div class="fq">
       <details><summary>Is Twinseal audited?</summary><p>Not by a paid professional firm yet. The code is public and tested, and trades are capped at 500 GRAM until an audit is done.</p></details>
-      <details><summary>What if the other side disappears?</summary><p>Nothing swaps unless both parts are in. After a deadline, each side takes back what they put in: tap "Get my GRAM back" or "Get deposits back" in My trades, or our helper bot does it, which can take a few hours.</p></details>
+      <details><summary>What if the other side disappears?</summary><p>Nothing swaps unless both parts are in. After a deadline, each side takes back what they put in: tap "Get my GRAM back" or "Get deposits back" in My trades, or our helper bot does it, which can take up to a day.</p></details>
       <details><summary>Can Twinseal or its admins take my item?</summary><p>No. Admin changes need 2 of 3 signatures, and the contracts don't let them move a trade's GRAM or its item, or set a fee above 3%. The one exception is an item sent to a trade by mistake that the trade has no sender on record for: the owner can move it only through a 2-of-3 multisig order, logged on the blockchain. The contract doesn't check where it goes: before approving, the owner must check the sender's proof and that the destination matches it, using the item's transfer history when it can be read.</p></details>
       <details><summary>What do I need to start?</summary><p>Telegram and a wallet that works with it, such as Tonkeeper or Wallet in Telegram. No account, no email.</p></details>
-      <details><summary>What does it cost?</summary><p>0% Twinseal fee during the beta. You pay the network gas for each step, and the unused part is sent back to you. After the beta, any fee is announced first and can never go above 3%.</p></details>
+      <details><summary>What does it cost?</summary><p>0% Twinseal fee during the beta. You pay the network gas for each step, and the unused part is sent back to you. After the beta, any fee is announced first. The contracts cap it at 3% of the price; a private deal can have a small minimum fee instead, which the contracts cap at 1 GRAM.</p></details>
       <details><summary>What can I trade?</summary><p>Telegram usernames, anonymous +888 numbers, 95 collections of Telegram gifts (gifts must be minted to your TON wallet first) and .ton domains (buying is turned off when a domain's yearly renewal is less than 60 days away; every sale renews it for a year). More collections later, but only if their items can't be changed after you buy them.</p></details>
       <details><summary>Why the 500 GRAM limit?</summary><p>Twinseal is new and not professionally audited. The limit keeps any mistake small. It goes up only after an audit.</p></details>
       <details><summary>What if Twinseal disappears?</summary><p>Each trade lives in its own contract on the blockchain, not on our servers. Cancelling and refunding are messages from your wallet straight to that contract, though without our app this needs some technical help.</p></details>
@@ -257,7 +267,7 @@
   <div class="w fg">
     <div>
       <a class="logo" href="#top"><svg viewBox="0 0 100 100" aria-hidden="true"><path d="M15 14h26v15h-11v42h11v15H18a3 3 0 0 1-3-3z"/><path d="M85 14H59v15h11v42H59v15h23a3 3 0 0 0 3-3z"/><rect x="40" y="40" width="20" height="20" rx="2" transform="rotate(45 50 50)"/></svg>Twinseal</a>
-      <p class="fnote">Only @TwinsealBot is ours. We never message you first. This website has no trackers, no cookies and no scripts. We count visits on our own server and keep only daily totals.</p>
+      <p class="fnote">Only @TwinsealBot is ours. We never message you first. We put no trackers, cookies or scripts on this website. Our host, Cloudflare, adds small scripts of its own, such as a bot check, and the page's safety rules stop them from running. We count visits on our own server and keep only daily totals.</p>
     </div>
     <div><h4>Verify</h4><ul><li><a href="https://github.com/twinseal-app/ton-escrow">Code on GitHub</a></li><li><a href="https://github.com/twinseal-app/ton-escrow/blob/main/LICENSE">Code license</a></li><li><a href="https://github.com/twinseal-app/ton-escrow/blob/main/docs/SECURITY_REVIEW.md">Security summary</a></li><li><a href="#updates">Security updates</a></li><li><a href="/check">Check a .ton domain</a></li><li><a href="https://tonviewer.com/EQDugWPoiq-v9bxWJF_0c-GZlWRBJenA26Tv4iMd8oH5P5u0">Registry on Tonviewer</a></li><li><a href="https://github.com/twinseal-app/ton-escrow/blob/main/docs/BUG_BOUNTY.md">Bug bounty</a></li></ul></div>
     <div><h4>Twinseal</h4><ul><li><a href="https://t.me/TwinsealBot">@TwinsealBot</a></li><li><a href="https://app.twinseal.app">The app</a></li><li><a href="https://x.com/TwinsealApp">X @TwinsealApp</a></li><li><a href="https://t.me/TwinsealApp">Updates channel</a></li><li><a href="https://ton.app/app/twinseal" target="_blank" rel="noopener">Find us on Ton.app</a></li><li><a href="https://app.twinseal.app/?page=terms">Terms &amp; Privacy</a></li></ul></div>
