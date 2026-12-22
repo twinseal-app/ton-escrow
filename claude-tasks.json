@@ -536,6 +536,33 @@
       "test": "Sandbox test from the private notes passes; npm test",
       "done": false,
       "owner": "claude + owner"
+    },
+    {
+      "id": 82,
+      "task": "Improvement scan 22 Dec 2026, update 1a (owner's choice): Share buttons that open Telegram's share screen for a live listing (after listing, item page, My trades) and for a private deal (seller).",
+      "test": "tests/ShareAndSmallFixes.spec.ts passes; app builds; screenshots at 390/650/1280",
+      "done": true,
+      "note": "22 Dec 2026: done, 925 tests pass, screens checked at 390, 650 and 1280 px. Live check after the merge."
+    },
+    {
+      "id": 83,
+      "task": "Improvement scan 22 Dec 2026, update 1b: small fixes. Website preview picture, real 404 page, robots.txt, sitemap, security.txt, HSTS; honest wording on scripts, refund time, fee cap and the 0.1 GRAM deal commitment; .ton domains in the bot welcome and beta sheet; shorter beta sheet; README keeper row.",
+      "test": "tests/ShareAndSmallFixes.spec.ts, SiteCounter and SiteCheck pass; screenshots at 390/650/1280",
+      "done": true,
+      "note": "22 Dec 2026: done, 925 tests pass, screens checked at 390, 650 and 1280 px. Live check after the merge."
+    },
+    {
+      "id": 84,
+      "task": "Improvement scan 22 Dec 2026, update 2: opt-in trade alerts from @TwinsealBot (your item sold, a new offer on your item, your turn in a private deal, a refund is ready), each with a button that opens the trade. Privacy text updated in the same PR.",
+      "test": "new tests in tests/TradeAlerts.spec.ts and npm test pass",
+      "done": false
+    },
+    {
+      "id": 85,
+      "task": "Owner clicks after update 1: turn off Cloudflare Web Analytics for twinseal.app; set the GitHub repository's description and website (https://twinseal.app).",
+      "test": "twinseal.app in a real browser loads no cloudflareinsights script; gh api repos/twinseal-app/ton-escrow shows homepage https://twinseal.app",
+      "done": false,
+      "owner": true
     }
   ]
 }

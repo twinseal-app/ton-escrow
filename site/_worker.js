@@ -42,6 +42,7 @@ const BOT_UA = /bot|crawl|spider|slurp|preview|scrape|curl|wget|python|httpx|axi
 // responses made by this file, so it sets them itself.
 const SECURITY_HEADERS = {
     'Content-Security-Policy': "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self' data:; media-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+    'Strict-Transport-Security': 'max-age=31536000',
     'X-Frame-Options': 'DENY',
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'strict-origin-when-cross-origin',
@@ -539,12 +540,18 @@ function checkPage(q, r, origin, typed = '', countLine = '') {
 <title>${esc(title)}</title>
 <meta name="description" content="${esc(desc)}">
 <meta name="theme-color" content="#000000">
-<!-- No scripts at all: this page is built on our server, and your browser runs no code from it. -->
+<!-- No scripts of ours: this page is built on our server, and the page's safety rules stop any added script from running. -->
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta property="og:title" content="${esc(title)}">
 <meta property="og:description" content="${esc(desc)}">
 <meta property="og:type" content="website">
-<meta name="twitter:card" content="summary">
+<meta property="og:url" content="https://twinseal.app/check">
+<meta property="og:site_name" content="Twinseal">
+<meta property="og:image" content="https://twinseal.app/img/share.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Twinseal: nobody in the middle. Trade Telegram usernames, numbers, gifts and .ton domains.">
+<meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:site" content="@TwinsealApp">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">

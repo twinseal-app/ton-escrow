@@ -47,6 +47,13 @@ of a weakness until it is fixed. Twinseal's contracts have **not** had a profess
   addresses keep the code they were built with (the owner can delete old deployments). Tests:
   `tests/RescueProof.spec.ts`, `tests/SiteCounter.spec.ts`, `tests/SiteVisits.spec.ts`, `tests/E2eeSession.spec.ts`,
   `tests/AppReview12.spec.ts`.
+- **Website and wording.** The website now tells browsers to use only the encrypted address (HSTS, as the app
+  already does), has a `security.txt` that points security researchers to the private report form, and answers
+  unknown addresses with a real "not found" page that warns against paying or signing anything from a link. Wording
+  made exact: Cloudflare adds small scripts of its own to the website and the page's rules stop them from running;
+  a refund by the helper bot can take up to a day; the private-deal form says when a side loses its 0.1 GRAM
+  commitment; the fee cap names the private-deal minimum fee (at most 1 GRAM) next to the 3%. Tests:
+  `tests/ShareAndSmallFixes.spec.ts`.
 
 ### 20 Dec 2026
 - **New contract version (v2): stray items.** An item that reached a Sale, Offer or Deal contract without the

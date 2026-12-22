@@ -22,4 +22,10 @@ export function useTgBack(onBack: (() => void) | null) {
     }, [onBack]);
 }
 
+/** Opens a t.me link inside Telegram, or in a new tab outside it. */
+export function openTelegram(url: string) {
+    try { const w = tg(); if (w?.openTelegramLink && w.initData) { w.openTelegramLink(url); return; } } catch { /* not in Telegram */ }
+    window.open(url, '_blank', 'noopener');
+}
+
 export const inTelegram = () => !!tg()?.initData;

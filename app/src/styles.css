@@ -50,6 +50,7 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .btn { border: 0; background: var(--accent); color: var(--accent-text); }
 .ghost { background: transparent; color: var(--text); border: 1px solid #4a5868; }
 .btn.sm, .ghost.sm { width: auto; min-height: 44px; font-size: 14px; padding: 8px 14px; }
+.sharebtn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
 .link { background: none; border: 0; color: var(--link); padding: 6px 0; min-height: 44px; font-weight: 500; }
 input, select { width: 100%; min-height: 44px; padding: 10px 12px; border-radius: 12px; border: 1px solid #4a5868; background: var(--card); color: var(--text); font: inherit; }
 .field { display: flex; flex-direction: column; gap: 6px; }

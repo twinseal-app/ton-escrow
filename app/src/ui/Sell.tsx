@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Address, fromNano, toNano } from '@ton/core';
-import { GAS, HAS_GIFTS, knownCollectionName } from '../config';
+import { BOT_USERNAME, GAS, HAS_GIFTS, knownCollectionName } from '../config';
+import { listingShare } from '../share';
 import { OwnedNft, TxMessage, client, confirmedCollection, domainStatus, giftOrigin, nftData, ownedNfts, parsePrice, telemintTopUp, ton, txCancelSale, txCreateDeal, txCreateSale, txNftToChecked } from '../chain';
 import { NftPicker } from './Picker';
-import { GiftWalletNote, Item, Monogram, Send } from './common';
+import { GiftWalletNote, Item, Monogram, Send, ShareButton } from './common';
 import { DomainStatus, dayText, domainExpiresAt, isTonDnsCollection } from '../tonDomains';
 import { GiftOriginWarning, giftOriginUnread, useGiftOriginCheck } from './Privacy';
 
@@ -146,6 +147,8 @@ export function SellFlow({ me, items, send, onPrivate, onBackHome }: { me: strin
         .sort((a, b) => (b.c.createdAt ?? 0) - (a.c.createdAt ?? 0))[0];
     const live = listing && listing.st.kind === 'sale' && listing.st.s.active;
     const waiting = listing && listing.st.kind === 'sale' && !listing.st.s.active;
+    // Buyers can only buy items from collections Twinseal checks, so only those are worth sharing.
+    const share = live && listing && picked.vetted ? listingShare(BOT_USERNAME, listing.c.address.toString(), picked.name, ton(priceN)) : null;
     return (
         <div className="stack withcta">
             <div className="bar">Sell · Step 4 of 4</div>
@@ -156,6 +159,7 @@ export function SellFlow({ me, items, send, onPrivate, onBackHome }: { me: strin
             <div className="steprow"><span className={'dot ' + (live ? 'done' : waiting ? 'now' : '')}>{live ? '✓' : '2'}</span>
                 <div><b>Signature 2 of 2 · Lock {picked.name}</b><div className="small muted">{live ? 'Locked. Buyers can see it now.' : 'Moves the item into your listing contract. It goes live as soon as it arrives.'}</div></div></div>
             {lockErr && <div className="warnc small" role="alert">{lockErr}</div>}
+            {share && <div className="small muted2">Tell people about it: Share opens Telegram, you pick a chat or group, and the link opens your listing in Twinseal.</div>}
             {!live && <div className="note small">Need a break? You can leave now. Your listing waits under My trades with a Finish button, and you can cancel it instead to get the setup GRAM back.</div>}
             <div className="cta stack">
                 {waiting && listing && <button className="btn" onClick={async () => {
@@ -164,10 +168,11 @@ export function SellFlow({ me, items, send, onPrivate, onBackHome }: { me: strin
                     let m: TxMessage;
                     try { m = await lockMsg(picked, meA!, listing.c.address, priceN); }
                     catch { setLockErr("Couldn't prepare signature 2: the network data service is busy. Nothing was sent. Try again in a moment."); return; }
-                    send(m);
+                    send({ ...m, share: undefined }); // this screen has its own Share button
                 }}>Continue: signature 2 of 2</button>}
                 {!listing && <button className="ghost" onClick={() => setStep('review')}>Didn't sign it? Go back</button>}
-                {live ? <button className="btn" onClick={onBackHome}>Done</button> : <button className="ghost" onClick={onBackHome}>Finish later</button>}
+                {share && <ShareButton share={share} label="Share your listing" className="btn" />}
+                {live ? <button className={share ? 'ghost' : 'btn'} onClick={onBackHome}>Done</button> : <button className="ghost" onClick={onBackHome}>Finish later</button>}
             </div>
         </div>
     );
@@ -251,6 +256,7 @@ export async function lockMsg(p: { address: Address; name: string }, me: Address
         itemRole: { title: `What moves: ${name}`, explain: `The item itself (its ID on the TON network). Your wallet may show it as "${name.replace(/^@/, '')}".`, tag: 'Your item' },
         dest: { title: `Moves to: your ${name} listing`, explain: `The escrow contract you created in step 1. Only you can cancel it and get ${name} back.`, tag: 'Moves to' },
         done: `${name} is live. Buyers can see it now.`,
+        share: price !== undefined && m.item?.verified ? listingShare(BOT_USERNAME, sale.toString(), name, ton(price)) ?? undefined : undefined,
     };
 }
 
@@ -299,7 +305,7 @@ export function PrivateDealForm({ me, send, onBack, initialBuyer, initialPrice, 
             ...txCreateDeal(buyer, picked.address, picked.collection, p, BigInt(hours)),
             item: { name: picked.name, collection: picked.vetted ? picked.collectionLabel : 'Unverified collection', address: picked.address.toString(), verified: picked.vetted },
             action: `Yes, create private deal for ${picked.name}`,
-            lines: [['Your commitment (returned when the deal completes or expires)', '0.1 GRAM'], ['Gas', `${fromNano(toNano(GAS.createDeal) - toNano('0.1'))} GRAM`]],
+            lines: [['Your commitment (comes back unless your buyer pays and you don\'t deliver)', '0.1 GRAM'], ['Gas', `${fromNano(toNano(GAS.createDeal) - toNano('0.1'))} GRAM`]],
             dest: { title: 'Goes to: the Twinseal registry', explain: 'It creates the escrow contract for this deal. Nothing else moves yet.', tag: 'Goes to' },
             extra: { title: 'Your buyer', explain: 'Only this wallet can pay into the deal. Compare it with the address your buyer sent you.', tag: 'Buyer', addr: buyer.toString({ bounceable: false }) },
             itemRole: { title: `The item: ${picked.name}`, explain: 'You lock it in the deal in the next step.', tag: 'Your item' },
@@ -312,7 +318,7 @@ export function PrivateDealForm({ me, send, onBack, initialBuyer, initialPrice, 
             <div className="bar"><button className="back" aria-label="Back" onClick={onBack}>‹</button>Sell to a specific person</div>
             {(initialBuyer || initialPrice) && <div className="small muted2">Buyer and price filled in from your chat. Check both, then review. Nothing is sent until you confirm in your wallet.</div>}
             {itemNote && <div className={itemNote.startsWith('Looking') ? 'small muted' : 'warnc small'}>{itemNote}</div>}
-            <div className="small muted2">For a price you agreed in chat. Both sides deposit; the swap happens automatically. If the deadline passes, everyone gets their deposit back.</div>
+            <div className="small muted2">For a price you agreed in chat. Both sides deposit; the swap happens automatically. If the deadline passes, the item and the price go back to whoever put them in. The 0.1 GRAM commitments come back too, with one exception: if one side did its part and the other didn't, the side that didn't loses its 0.1 GRAM to the other.</div>
             {picked ? <div className="card itemcard"><Monogram name={picked.name} picSize={96} nft={picked.address} /><div className="grow"><div className="lname">{picked.name}</div><div className="small muted">{picked.collectionLabel}</div></div><button className="link" onClick={() => setPicked(null)}>Change</button></div>
                 : <NftPicker me={me} value="" onPick={(n) => setPicked(fromOwned(n))} />}
             <GiftOriginWarning line={origin} ack={originAck} onAck={setOriginAck} />
