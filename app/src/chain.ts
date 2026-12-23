@@ -7,6 +7,7 @@ import { DomainCheck, DomainStatus, domainLabel, domainTradeCheck, isTonDnsColle
 import { TELEMINT_MIN_BALANCE, TG_NUMBERS, TG_USERNAMES, giftImageFromUri, isUsernameOrNumberCollection, labelFromUri, telemintLabel, telemintTopUpFor } from './telegramItems';
 import { giftOriginText } from './privacy';
 import type { Share } from './share';
+import { type Row as BulkRow, lockRefusal } from './bulkList';
 import {
     Marketplace, storeCreateSale, storeCreateOffer, storeCreateDeal, CollectionCfg,
 } from './contracts/Marketplace_Marketplace';
@@ -891,4 +892,68 @@ export async function resolveTelegramName(text: string): Promise<{ nft: Address;
     const info = await nftData(nft).catch(() => null);
     if (!info?.collection || !info.collection.equals(collection)) return null;   // never minted / not this collection
     return { nft, collection, label: k.label };
+}
+
+// ---------- listing many usernames or numbers at once (item 87; the rules are in bulkList.ts) ----------
+/** Top-ups Telegram's 1 GRAM rule needs for these usernames/numbers, for the cost screen only (one indexer read
+ *  instead of one per item). The amount that is sent is worked out again from the chain right before each batch. */
+export async function telemintTopUpEstimate(nfts: Address[]): Promise<bigint> {
+    let sum = 0n;
+    for (let i = 0; i < nfts.length; i += 40) {
+        const part = nfts.slice(i, i + 40);
+        const j = await indexFetch(`${INDEX_API}/accountStates?include_boc=false&${part.map((a) => 'address=' + encodeURIComponent(a.toRawString())).join('&')}`);
+        const bal = new Map<string, bigint>((j.accounts ?? []).map((a: any) => [Address.parse(a.address).toRawString(), BigInt(a.balance)]));
+        for (const a of part) {
+            const b = bal.get(a.toRawString());
+            if (b === undefined) throw new Error('A balance is missing.');
+            sum += telemintTopUpFor(true, b);
+        }
+    }
+    return sum;
+}
+
+/** Thrown when an item fails a check before a batch: the text is shown as it is, and nothing was sent. */
+export class BulkRefusal extends Error { constructor(public nft: string, text: string) { super(text); } }
+
+/** The item is in this wallet now and Telegram's own collection confirms it. */
+async function bulkItemCheck(r: BulkRow, me: Address): Promise<Address> {
+    const nft = Address.parse(r.nft);
+    const info = await nftData(nft);
+    if (!info) throw new Error('unreadable');   // network trouble, not the item's fault: try again
+    if (!info.owner.equals(me)) throw new BulkRefusal(r.nft, `${r.name} is not in this wallet any more.`);
+    if (!info.collection || !isUsernameOrNumberCollection(info.collection)) throw new BulkRefusal(r.nft, `${r.name} is not a Telegram username or number.`);
+    if (!(await nftBelongsTo(nft, info))) throw new BulkRefusal(r.nft, `Telegram's collection did not confirm ${r.name}. Try it again on its own from the Sell page.`);
+    return info.collection;
+}
+
+/** Step 1 for a batch: one "create the listing" message per item, all to the registry. */
+export async function bulkCreateMsgs(rows: BulkRow[], me: Address): Promise<TxMessage[]> {
+    const cfg = await registryConfig();
+    if (cfg.paused) throw new BulkRefusal('', 'New listings are paused right now. Try again later.');
+    const out: TxMessage[] = [];
+    for (const r of rows) {
+        if (r.price < MIN_PRICE || (cfg.maxPrice > 0n && r.price > cfg.maxPrice)) throw new BulkRefusal(r.nft, `The price of ${r.name} is outside the limits.`);
+        out.push(txCreateSale(Address.parse(r.nft), await bulkItemCheck(r, me), r.price));
+    }
+    return out;
+}
+
+/** Step 2 for a batch: one "lock the item" message per item, each into its own listing. Every listing and item is
+ *  read again from the chain first; if one check fails, nothing is sent for the whole batch. */
+export async function bulkLockMsgs(rows: { row: BulkRow; sale: Address }[], me: Address): Promise<TxMessage[]> {
+    const out: TxMessage[] = [];
+    for (const { row, sale } of rows) {
+        const st = await readState({ kind: 'sale', address: sale });
+        if (!st || st.kind !== 'sale') throw new Error('unreadable');
+        const genuine = registryVersion(st.s.registry) === 2 && (await expectedAddress(st)).equals(sale);
+        const rec = genuine ? await readItemRecord(st, sale) : null;
+        const why = lockRefusal(row, me, REGISTRY!, { registry: st.s.registry, seller: st.s.cfg.seller, nft: st.s.cfg.nft, price: st.s.price, deployed: st.s.deployed,
+            active: st.s.active, closed: st.s.closed, genuine, strayFrom: rec?.strayFrom ?? null, returningTo: rec?.returningTo ?? null, nftRescued: rec?.nftRescued ?? false });
+        if (why) throw new BulkRefusal(row.nft, why);
+        await bulkItemCheck(row, me);
+        const nft = Address.parse(row.nft);
+        const m = txNftTo(nft, me, sale, 'sale');
+        out.push({ ...m, amount: (BigInt(m.amount) + telemintTopUpFor(true, await client.getBalance(nft))).toString() });
+    }
+    return out;
 }
