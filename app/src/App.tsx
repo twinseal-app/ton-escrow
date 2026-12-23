@@ -6,12 +6,14 @@ import {
     scanRegistry, readState, type Child, type ScanGap, knownLabels, seedLabels, readVerified, expectedAddress, TxMessage,
     txPauseRegistry, txSetMaxPrice, registryConfig, parseGram, setLiveCap, txSetFees, txSetPausedCurrent, txSetCollection, POST_BETA_FEES, TG_USERNAMES, TG_NUMBERS, collectionTerms, deployRegistryMessage, isDeployed,
     ton, pct,
-    resolveTelegramName, telegramNameKind, confirmedCollection,
+    resolveTelegramName, telegramNameKind, confirmedCollection, isOlderVersion,
 } from './chain';
 import { Item, StatusCard, nameOf, useNames, useSend } from './ui/common';
 import { RecordPage, useRecord } from './ui/Record';
 import { AlertsButton } from './ui/ListingAlerts';
 import { ItemPage, Market, MarketSkeleton, OfferForm, useChecks } from './ui/Market';
+import { isUsernameOrNumberCollection } from './telegramItems';
+import { BulkSell } from './ui/BulkSell';
 import { PrivateDealForm, SellFlow, cancelListingMsg, lockMsg } from './ui/Sell';
 import { MyTrades, useMyTrades } from './ui/MyTrades';
 import { classifySendError, loadErrorText } from './errors';
@@ -276,6 +278,8 @@ type Overlay = null | { kind: 'item'; item: Item }
     // From a chat's "Start escrow": the normal forms, filled in; Back returns to the chat.
     | { kind: 'private'; buyer?: string; price?: string; nft?: Address; back?: Overlay }
     | { kind: 'offer'; initial?: string; price?: string; back?: Overlay } | { kind: 'trust' } | { kind: 'record' } | { kind: 'terms' }
+    // List many usernames at once (item 87). finish: also take in this wallet's half-done listings.
+    | { kind: 'bulk'; finish?: boolean }
     | { kind: 'chats' } | { kind: 'chat'; id: string } | { kind: 'chatItem'; nft: Address; from: Item };
 
 function TrustSheet({ onClose, onTerms }: { onClose: () => void; onTerms: () => void }) {
@@ -549,6 +553,7 @@ function Main() {
     const { rows, needs } = useMyTrades(me, ready ? items : [], linked, names, send);
     const meA = me ? Address.parse(me) : null;
     const halfDone = meA && ready ? items.filter((i) => i.st.kind === 'sale' && i.st.s.cfg.seller.equals(meA) && !i.st.s.active && !i.st.s.closed) : [];
+    const halfMany = halfDone.filter((i) => !isOlderVersion(i.st) && isUsernameOrNumberCollection(i.st.s.cfg.collection));
 
     const chatOn = useChatOn();
     const chats = useChatList(chatOn && !!me);
@@ -560,7 +565,7 @@ function Main() {
         else setOverlay({ kind: 'private', buyer: p.buyer, price: p.price, nft: Address.parse(p.item), back: from });
     };
     const openTerms = () => { setOverlay({ kind: 'terms' }); window.scrollTo(0, 0); };
-    quietRef.current = tab === 'sell' || overlay?.kind === 'private' || overlay?.kind === 'offer';
+    quietRef.current = tab === 'sell' || overlay?.kind === 'bulk' || overlay?.kind === 'private' || overlay?.kind === 'offer';
     const back = overlay ? () => setOverlay(null) : null;
     useTgBack(back);
 
@@ -588,11 +593,13 @@ function Main() {
     } else if (overlay?.kind === 'private') {
         const prev = overlay.back ?? null;
         body = <PrivateDealForm me={me} send={send} onBack={() => setOverlay(prev)} initialBuyer={overlay.buyer} initialPrice={overlay.price} initialItem={overlay.nft} />;
+    } else if (overlay?.kind === 'bulk') {
+        body = <BulkSell key={me} me={me} items={items} ready={ready} names={names} finish={overlay.finish} reload={reload} onBack={() => { setOverlay(null); reload(); }} onMyTrades={() => { setOverlay(null); setTab('trades'); reload(); }} />;
     } else if (overlay?.kind === 'offer') {
         const prev = overlay.back ?? null;
         body = <AnyOffer send={send} onBack={() => setOverlay(prev)} initial={overlay.initial} price={overlay.price} />;
     } else if (tab === 'sell') {
-        body = <SellFlow key={sellKey} me={me} items={items} send={send} onPrivate={() => setOverlay({ kind: 'private' })} onBackHome={() => { setTab('market'); setSellKey(sellKey + 1); }} />;
+        body = <SellFlow key={sellKey} me={me} items={items} send={send} onPrivate={() => setOverlay({ kind: 'private' })} onBulk={() => setOverlay({ kind: 'bulk' })} onBackHome={() => { setTab('market'); setSellKey(sellKey + 1); }} />;
     } else if (tab === 'trades') {
         body = (
             <div className="stack">
@@ -610,7 +617,14 @@ function Main() {
     } else {
         body = (
             <div className="stack">
-                {halfDone.map((i) => {
+                {halfMany.length > 1 && (
+                    <div className="resume">
+                        <b>Finish {halfMany.length} listings</b>
+                        <div className="small">Step 1 of 2 is done for {halfMany.length} usernames or numbers. Lock them to go live, up to 4 in one approval. To cancel one, open My trades.</div>
+                        <button className="btn sm" onClick={() => setOverlay({ kind: 'bulk', finish: true })}>Finish them together</button>
+                    </div>
+                )}
+                {halfDone.filter((i) => halfMany.length < 2 || !halfMany.includes(i)).map((i) => {
                     const n = nameOf(names, i.st.s.cfg.nft);
                     return (
                         <div key={i.c.address.toString()} className="resume">

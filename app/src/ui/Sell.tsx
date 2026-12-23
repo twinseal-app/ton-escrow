@@ -41,7 +41,7 @@ function useConfirmPick(picked: Picked | null, setPicked: (f: (p: Picked | null)
 }
 
 /** The 4-step Sell wizard with two signatures, and the private-deal form. */
-export function SellFlow({ me, items, send, onPrivate, onBackHome }: { me: string; items: Item[]; send: Send; onPrivate: () => void; onBackHome: () => void }) {
+export function SellFlow({ me, items, send, onPrivate, onBulk, onBackHome }: { me: string; items: Item[]; send: Send; onPrivate: () => void; onBulk: () => void; onBackHome: () => void }) {
     const [step, setStep] = useState<Step>('pick');
     const [picked, setPicked] = useState<Picked | null>(null);
     useConfirmPick(picked, setPicked);
@@ -78,6 +78,7 @@ export function SellFlow({ me, items, send, onPrivate, onBackHome }: { me: strin
             <Progress step="pick" />
             <h1 className="h1">What do you want to sell?</h1>
             <button className="link left" onClick={onPrivate}>Selling to someone you already agreed with? Sell to a specific person ›</button>
+            <button className="link left" onClick={onBulk}>Selling several usernames or numbers? List many at once ›</button>
             <NftPicker me={me} value={picked?.address.toString() ?? ''} onPick={pickOwned} paste />
             {picked && <GiftOriginWarning line={origin} ack={originAck} onAck={setOriginAck} />}
             {HAS_GIFTS && <GiftWalletNote selling />}

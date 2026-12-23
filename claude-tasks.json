@@ -572,6 +572,13 @@
       "test": "tests/KeeperTimer.spec.ts and npm test pass; after the merge, 24 hours of keeper runs on main start no more than about 30 minutes apart, then tighten the website and Terms wording (\"up to a day\")",
       "done": false,
       "owner": "claude + owner"
+    },
+    {
+      "id": 87,
+      "task": "List many usernames or numbers at once (owner's request, 23 Dec 2026: 33 usernames at 488 GRAM). A screen under Sell: pick several or paste a name-and-price list, review the total cost, then approve in batches of up to 4 (what the wallet reports it accepts; never more than 4): first all listings are created, then all items are locked. Each batch sheet shows every item, its price, and the full addresses. Every item is re-read from the chain right before each batch; an item that already has an open listing is never listed twice; progress survives closing the app; half-done listings can be finished in batches from the Market.",
+      "test": "new tests in tests/BulkList.spec.ts (name-and-price reading, limits, batch size, no double listing, lock checks, and a sandbox run of 4 create + 4 lock messages) and npm test pass; app builds; screenshots at 390/650/1280",
+      "done": true,
+      "note": "23 Dec 2026: done, 970 tests pass (tests/BulkList.spec.ts, 14 tests). Tried read-only against the owner's real wallet list with a stand-in wallet: 33 items, 18 approvals. Screens checked at 390, 650 and 1280 px. Live check after the merge."
     }
   ]
 }

@@ -356,3 +356,10 @@ header { justify-content: space-between; margin-bottom: 8px; }
 .skline.price { width: 64px; height: 16px; flex: none; }
 @keyframes skpulse { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .skbox, .skline { animation: none; } }
+/* List many at once (item 87) */
+.bulkpaste { padding-top: 10px; }
+.bulkpaste textarea { width: 100%; box-sizing: border-box; border-radius: 12px; border: 1px solid #4a5868; background: var(--bg); color: var(--text); padding: 10px 12px; font: inherit; font-size: 16px; resize: vertical; }
+.bulkrow > label { display: flex; align-items: center; gap: 10px; min-height: 40px; } .bulkrow input[type="checkbox"] { width: 22px; height: 22px; min-height: 22px; flex: none; accent-color: var(--link); }
+.bulkrow > input { width: 108px; flex: none; text-align: right; } .bulkrow > input.badprice { border-color: var(--warn); }
+.bulkline { align-items: center; } .bulkline > :last-child { flex: none; } .bulkitem { flex: 1; min-width: 0; justify-content: flex-start; }
+.trow > .right { flex: none; }
