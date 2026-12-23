@@ -120,8 +120,11 @@ which must return nothing.
    (min 0.5 GRAM) and other collections. Switch on only after the professional audit: owner page
    `?admin=pause` → Fees → "Prepare 1 of 3", "2 of 3", "3 of 3", each pasted into multisig.ton.org
    ("Arbitrary order") and approved by two signers. Item 16 stays open until those orders are signed.
-9. **Keeper bot on mainnet** (item 5, done 9 Dec 2026): `keeper.yml` sweeps testnet and mainnet every
-   15 min (GitHub often runs it only every few hours). Mainnet keeper wallet
+9. **Keeper bot on mainnet** (item 5, done 9 Dec 2026): `keeper.yml` sweeps testnet and mainnet.
+   GitHub ran its 15-minute schedule 2 to 10 hours apart, so since item 86 (22 Dec 2026) `keeper-timer.yml` starts
+   it: it waits with the 15-minute wait timer of the GitHub Environment `keeper-timer` (no secrets in it; do not
+   remove the timer, the job refuses to run without it), starts the keeper, then itself. To stop it: Actions ->
+   Keeper timer -> Disable workflow. Mainnet keeper wallet
    UQBpuftv4S3pJLV5etHar3tg3Lw3lGz4xGb90WQA4bHI3S3x (v4), secret `KEEPER_MNEMONIC_MAINNET`. It had about 3 GRAM;
    the job log warns below 0.5 GRAM, then top it up to about 2. The owner chose to reuse an old wallet that
    also holds two .ton domains and NFTs; moving them out would limit the damage if the secret ever leaked.
