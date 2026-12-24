@@ -1,6 +1,6 @@
 # Internal security review (pre-audit)
 
-Date: 2026-12-03, last updated 2026-12-22 (review of every change since the whole-system review) · Scope: `contracts/*.tact` (about 600 lines, 4 contracts + shared code) · Compiler: Tact 1.6.13
+Date: 2026-12-03, last updated 2026-12-24 (helper bot timing) · Scope: `contracts/*.tact` (about 600 lines, 4 contracts + shared code) · Compiler: Tact 1.6.13
 
 **This is an internal review by the developer, not an independent audit.** It combines free scanner
 results, a TON audit checklist pass, seven rounds of review (the last by five AI systems: Claude, ChatGPT,
@@ -14,6 +14,15 @@ Every change that makes Twinseal safer, by day, newest first. Dates are Singapor
 change went live. Days with no security change are left out. Each entry is short; the full details are in the
 sections further down. Rules for this log: only facts, nothing called "audited" or "fully secure", and no details
 of a weakness until it is fixed. Twinseal's contracts have **not** had a professional audit yet.
+
+### 23 Dec 2026
+- **Helper bot (keeper) on time.** GitHub ran the keeper's 15-minute schedule 2 to 10 hours apart, so refunds of
+  expired offers and private deals could wait that long unless someone tapped the button in My trades. A small job
+  (`.github/workflows/keeper-timer.yml`) now waits 15 minutes, starts the keeper, then starts itself again. It holds
+  no secrets and runs no repository code, and it refuses to run without the wait. Measured from 23 Dec 09:00 to
+  24 Dec 09:30 SGT: 101 keeper runs, all successful, longest gap 15.6 minutes. The website, Terms and bot alerts now
+  say "usually within half an hour, sometimes longer" instead of "up to a day". Tests: `tests/KeeperTimer.spec.ts`,
+  `tests/ShareAndSmallFixes.spec.ts`.
 
 ### 22 Dec 2026
 - **Eight-AI review of every change since 16 Dec.** Eight AIs (Claude, ChatGPT, Gemini, Grok, DeepSeek,

@@ -6,7 +6,7 @@
 import { BETA_CAP_TEXT, BOT_USERNAME, NETWORK, APP_NAME, CHAT_API, E2EE_ON } from '../config';
 
 const CHAT = !!CHAT_API;
-const UPDATED = '22 December 2026';
+const UPDATED = '24 December 2026';
 /** Keep in step with ARCHIVE_DAYS and RETENTION_DAYS in chat-server/wrangler.toml. */
 const CHAT_ARCHIVE_DAYS = 30;
 const CHAT_KEEP_DAYS = 365;
@@ -56,7 +56,7 @@ export function TermsPage({ onBack }: { onBack: () => void }) {
                     <li>return an item someone sent by mistake that no trade owes anyone.</li>
                 </ul>
                 <p>It cannot take, move or freeze an item or GRAM that a trade holds. Nobody, including us, can undo a transaction once it is on the blockchain.</p>
-                <p>When an offer or deal passes its deadline, either side can get their part back from <b>My trades</b>. You may need to tap the button yourself, or our helper bot does it for you, which can take up to a day.</p>
+                <p>When an offer or deal passes its deadline, either side can get their part back from <b>My trades</b>. You may need to tap the button yourself, or our helper bot does it for you, usually within half an hour, sometimes longer.</p>
             </Section>
 
             <Section id="t-beta" title="2. Beta limits">

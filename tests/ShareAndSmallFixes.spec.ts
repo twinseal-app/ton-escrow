@@ -77,9 +77,14 @@ describe('website: preview picture, wording, search files', () => {
         const terms = src('app/src/ui/Terms.tsx');
         for (const p of [html, terms]) {
             expect(p).not.toContain('few hours');
-            expect(p).toContain('up to a day');
+            // Measured 23-24 Dec 2026: the keeper starts about every 15 minutes (keeper-timer.yml).
+            expect(p).toContain('usually within half an hour, sometimes longer');
+            expect(p).not.toContain('up to a day');
             expect(p).toContain('minimum fee');
         }
+        const alerts = src('chat-server/src/tradeAlerts.ts');
+        expect(alerts.match(/usually within half an hour, sometimes longer/g)).toHaveLength(2);
+        expect(alerts).not.toContain('up to a day');
         expect(html).toContain("the page's safety rules stop them from running");
         expect(html).toContain("default-src 'none'"); // the rule that stops them
         expect(html).not.toMatch(/script-src/);
