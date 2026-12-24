@@ -138,8 +138,8 @@ export function tradeAlertText(a: QueuedAlert, t: number): string {
         lock: `Your turn in a private deal: your buyer is ready. Lock ${item} in the deal (price ${p}).\n\nThe deadline is in ${timeLeft(a.expiry, t)}.`,
         pay: `Your turn in a private deal: ${item} is locked in and waits for your ${p}.\n\nThe deadline is in ${timeLeft(a.expiry, t)}. Only pay if you agreed to this deal: check the item, the price and the seller's wallet in the app first.`,
         refund: a.kind === 'offer'
-            ? `Your offer for ${item} ran out. Your ${p} can come back to you.\n\nTap "Get my GRAM back" in My trades, or wait for our helper bot, which can take up to a day.`
-            : `A private deal for ${item} (${p}) passed its deadline. What you put in can come back to you.\n\nTap "Get deposits back" in My trades, or wait for our helper bot, which can take up to a day.`,
+            ? `Your offer for ${item} ran out. Your ${p} can come back to you.\n\nTap "Get my GRAM back" in My trades, or wait for our helper bot, usually within half an hour, sometimes longer.`
+            : `A private deal for ${item} (${p}) passed its deadline. What you put in can come back to you.\n\nTap "Get deposits back" in My trades, or wait for our helper bot, usually within half an hour, sometimes longer.`,
     }[a.event];
     return `${body}\n\nTwinseal never asks you to send GRAM or sign anything outside the app.`;
 }

@@ -142,7 +142,7 @@
         <span class="kick">Not done yet</span>
         <div class="st"><b>No professional audit yet.</b><p>Tests and AI reviews are not an audit. One comes before limits rise.</p></div>
         <!--track-record--><div class="st"><b>A short track record.</b><p>On mainnet so far: 5 completed sales, 2 cancelled listings and 1 refund, each ending as it should. All were our own test trades. A start, not proof.</p></div><!--/track-record-->
-        <div class="st"><b>Refunds after a deadline need a tap.</b><p>Tap the button in My trades, or our helper bot does it, which can take up to a day.</p></div>
+        <div class="st"><b>Refunds after a deadline need a tap.</b><p>Tap the button in My trades, or our helper bot does it, usually within half an hour, sometimes longer.</p></div>
         <div class="st"><b>Bug bounty: rewards not set yet.</b><p>Report flaws privately; valid reports are credited. <a href="https://github.com/twinseal-app/ton-escrow/blob/main/docs/BUG_BOUNTY.md">Report ↗</a></p></div>
         <!--locked-chat--><div class="st"><b>Locked chat isn't independently audited.</b><p>Until both people turn it on, and for older messages until 4 Jan 2027, our server could technically read a chat. Quiet chats are archived after 30 days and deleted 1 year after the last message.</p></div><!--/locked-chat-->
       </div>
@@ -154,6 +154,9 @@
   <div class="w">
     <div class="shead"><span class="kick">Security updates</span><h2 class="mt22">Safer, day by day.</h2><p class="lede">Every change that makes Twinseal safer, newest first. Facts only: Twinseal is not professionally audited yet.</p></div>
     <ol class="days" tabindex="0" aria-label="Security updates, newest first. Scroll for older days.">
+      <li><time datetime="2026-12-23">23 Dec 2026</time><ul>
+        <li><b>Helper bot on time.</b> The helper bot that sends back deposits from expired offers and private deals now starts about every 15 minutes. Before, the service that starts it ran it hours late. In the first 24 hours no gap was longer than 16 minutes. You can still get your part back yourself in My trades.</li>
+      </ul></li>
       <li><time datetime="2026-12-22">22 Dec 2026</time><ul>
         <li><b>Every change since the whole-system review, read again.</b> Eight AIs read every line changed since 16 Dec (the new contract version, the app, the helper bot, the chat server, this website and the GitHub jobs) in 9 parts and argued until all agreed. They found no way to lose GRAM or items; the fixes they agreed on: the owner's rescue page now shows which wallet really sent a stuck item into the trade and asks for more of the destination address to be typed from the proof, an old copy address of this website can no longer be used to get around the per-person limit on the .ton check, the website's visit numbers can't be counted twice, a reported chat keeps its copy until the report is handled, and wording that was too strong or too weak is fixed. It is an AI review, not a professional audit.</li>
         <li><b>This website, tightened.</b> Browsers are told to use only its encrypted address, unknown addresses get a clear "not found" page, and security researchers can find our private report form. The app also says exactly when a side loses its 0.1 GRAM commitment in a private deal.</li>
@@ -238,7 +241,7 @@
     <div class="shead"><span class="kick">FAQ</span><h2 class="mt22">Good questions.</h2></div>
     <div class="fq">
       <details><summary>Is Twinseal audited?</summary><p>Not by a paid professional firm yet. The code is public and tested, and trades are capped at 500 GRAM until an audit is done.</p></details>
-      <details><summary>What if the other side disappears?</summary><p>Nothing swaps unless both parts are in. After a deadline, each side takes back what they put in: tap "Get my GRAM back" or "Get deposits back" in My trades, or our helper bot does it, which can take up to a day.</p></details>
+      <details><summary>What if the other side disappears?</summary><p>Nothing swaps unless both parts are in. After a deadline, each side takes back what they put in: tap "Get my GRAM back" or "Get deposits back" in My trades, or our helper bot does it, usually within half an hour, sometimes longer.</p></details>
       <details><summary>Can Twinseal or its admins take my item?</summary><p>No. Admin changes need 2 of 3 signatures, and the contracts don't let them move a trade's GRAM or its item, or set a fee above 3%. The one exception is an item sent to a trade by mistake that the trade has no sender on record for: the owner can move it only through a 2-of-3 multisig order, logged on the blockchain. The contract doesn't check where it goes: before approving, the owner must check the sender's proof and that the destination matches it, using the item's transfer history when it can be read.</p></details>
       <details><summary>What do I need to start?</summary><p>Telegram and a wallet that works with it, such as Tonkeeper or Wallet in Telegram. No account, no email.</p></details>
       <details><summary>What does it cost?</summary><p>0% Twinseal fee during the beta. You pay the network gas for each step, and the unused part is sent back to you. After the beta, any fee is announced first. The contracts cap it at 3% of the price; a private deal can have a small minimum fee instead, which the contracts cap at 1 GRAM.</p></details>
